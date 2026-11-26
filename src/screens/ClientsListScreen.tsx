@@ -1,3 +1,6 @@
+import { useSyncState } from '../hooks/useSyncState';
+import { RecordSyncBadge } from '../components/SyncStatus';
+import { FieldError } from '../components/FieldError';
 import React, { useMemo, useState, useCallback } from 'react';
 import { View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -18,14 +21,17 @@ export default function ClientsListScreen({ navigation }: Props) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [q, setQ] = useState('');
+  const { revision } = useSyncState();
+  const [loadError, setLoadError] = useState('');
 
   const fetchClients = useCallback(async () => {
     try {
       setLoading(true);
+      setLoadError('');
       const data = await clienteService.getAll();
       setClients(data);
     } catch (error: any) {
-      console.log('Error cargando clientes:', error?.message || error);
+      setLoadError(error?.message || 'No se pudieron leer los datos locales.');
     } finally {
       setLoading(false);
     }
@@ -35,7 +41,7 @@ export default function ClientsListScreen({ navigation }: Props) {
   useFocusEffect(
     useCallback(() => {
       fetchClients();
-    }, [fetchClients])
+    }, [fetchClients, revision])
   );
 
   // Búsqueda por coincidencia en nombre o CUIL
@@ -62,6 +68,7 @@ export default function ClientsListScreen({ navigation }: Props) {
         style={{ marginBottom: 12 }}
       >
         <Card>
+          <RecordSyncBadge entity="clientes" id={item.id} />
           <View style={styles.rowBetween}>
             <Text style={styles.name}>{item.nombre}</Text>
             <View style={[styles.badge, { backgroundColor: colors.primaryLight }]}>
@@ -95,6 +102,7 @@ export default function ClientsListScreen({ navigation }: Props) {
         onChangeText={setQ}
         placeholder="Buscar por nombre o CUIL..."
       />
+      <FieldError message={loadError} />
       <FlatList
         contentContainerStyle={{ paddingVertical: 12 }}
         data={loading ? [] : filtered}

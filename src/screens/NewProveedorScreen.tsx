@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useFormGuard } from '../hooks/useFormGuard';
 import { FieldError } from '../components/FieldError';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView } from 'react-native';
 import { proveedorService } from '../services';
 import { colors } from '../theme/colors';
 import { pesosToCentavos, parseMoneyInput } from '../utils/money';
@@ -16,7 +16,8 @@ export default function NewProveedorScreen({ navigation }: Props) {
   const [direccion, setDireccion] = useState('');
   const [saldoInicial, setSaldoInicial] = useState('');
   const [saving, setSaving] = useState(false);
-  const { markSaved } = useFormGuard([nombre, telefono, direccion, saldoInicial], saving);
+  const [saveError, setSaveError] = useState('');
+  const { exitAfterSave } = useFormGuard([nombre, telefono, direccion, saldoInicial], saving);
   const validation = proveedorService.validate({ nombre, telefono,
     saldo_centavos: saldoInicial.trim() ? Math.round(parseMoneyInput(saldoInicial) * 100) : 0,
   });
@@ -24,15 +25,16 @@ export default function NewProveedorScreen({ navigation }: Props) {
 
   const onSave = async () => {
     if (!nombre.trim()) {
-      return Alert.alert('Error', 'El nombre del proveedor es obligatorio.');
+      return setSaveError('El nombre del proveedor es obligatorio.');
     }
 
     try {
       setSaving(true);
+      setSaveError('');
       const saldoPesos = saldoInicial.trim() ? parseMoneyInput(saldoInicial) : 0;
       if (isNaN(saldoPesos) || saldoPesos < 0) {
         setSaving(false);
-        return Alert.alert('Error', 'El saldo inicial debe ser un número mayor o igual a 0.');
+        return setSaveError('El saldo inicial debe ser un número mayor o igual a 0.');
       }
 
       const saldoCentavos = pesosToCentavos(saldoPesos);
@@ -44,12 +46,9 @@ export default function NewProveedorScreen({ navigation }: Props) {
         saldo_centavos: saldoCentavos,
       });
 
-      markSaved();
-      Alert.alert('Éxito', 'Proveedor registrado exitosamente.', [
-        { text: 'Aceptar', onPress: () => navigation.goBack() },
-      ]);
+      exitAfterSave();
     } catch (error: any) {
-      Alert.alert('Error', error?.message || 'No se pudo guardar el proveedor.');
+      setSaveError(error?.message || 'No se pudo guardar el proveedor.');
     } finally {
       setSaving(false);
     }
@@ -99,6 +98,7 @@ export default function NewProveedorScreen({ navigation }: Props) {
       <FieldError message={errors.saldo_centavos} />
       <Text style={styles.hint}>Dejar vacío si no hay deuda previa pendiente.</Text>
 
+      <FieldError message={saveError} />
       <TouchableOpacity
         disabled={saving || !validation.isValid}
         onPress={onSave}

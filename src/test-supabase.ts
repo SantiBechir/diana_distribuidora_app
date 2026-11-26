@@ -7,6 +7,7 @@ import {
   pagoProveedorRepository,
 } from './repositories';
 import { pesosToCentavos, formatCentavos } from './utils/money';
+import { requireSyncedRecords } from './offline/runtime';
 
 /**
  * Script de verificación integral de la Fase 1:
@@ -62,6 +63,11 @@ export async function runFase1Verification() {
 
     // 5. Operaciones con Pedidos y Líneas
     console.log('5. Probando creación de Pedido coordinado con líneas...');
+    await requireSyncedRecords([
+      { entity: 'clientes', id: cliente.id },
+      { entity: 'productos', id: producto.id },
+      { entity: 'proveedores', id: proveedor.id },
+    ]);
     const pedido = await pedidoRepository.create({
       pedido: {
         cliente_id: cliente.id,

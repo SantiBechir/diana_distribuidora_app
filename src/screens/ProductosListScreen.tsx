@@ -1,3 +1,6 @@
+import { useSyncState } from '../hooks/useSyncState';
+import { RecordSyncBadge } from '../components/SyncStatus';
+import { FieldError } from '../components/FieldError';
 import React, { useMemo, useState, useCallback } from 'react';
 import { View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -18,16 +21,19 @@ export default function ProductosListScreen({ navigation }: Props) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [q, setQ] = useState('');
+  const { revision } = useSyncState();
+  const [loadError, setLoadError] = useState('');
   const [tab, setTab] = useState<FilterTab>('activos');
 
   const fetchProducts = useCallback(async () => {
     try {
       setLoading(true);
+      setLoadError('');
       // Traemos todos los productos (incluyendo archivados) para poder filtrar en pestañas
       const data = await productoService.getAll(true);
       setProducts(data);
     } catch (error: any) {
-      console.log('Error cargando productos:', error?.message || error);
+      setLoadError(error?.message || 'No se pudieron leer los datos locales.');
     } finally {
       setLoading(false);
     }
@@ -37,7 +43,7 @@ export default function ProductosListScreen({ navigation }: Props) {
   useFocusEffect(
     useCallback(() => {
       fetchProducts();
-    }, [fetchProducts])
+    }, [fetchProducts, revision])
   );
 
   const filtered = useMemo(() => {
@@ -70,6 +76,7 @@ export default function ProductosListScreen({ navigation }: Props) {
         style={{ marginBottom: 12 }}
       >
         <Card style={!item.activo ? styles.cardArchived : undefined}>
+          <RecordSyncBadge entity="productos" id={item.id} />
           <View style={styles.rowBetween}>
             <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Text style={[styles.name, !item.activo && styles.textArchived]}>
@@ -138,6 +145,7 @@ export default function ProductosListScreen({ navigation }: Props) {
         </TouchableOpacity>
       </View>
 
+      <FieldError message={loadError} />
       <FlatList
         contentContainerStyle={{ paddingVertical: 12 }}
         data={loading ? [] : filtered}

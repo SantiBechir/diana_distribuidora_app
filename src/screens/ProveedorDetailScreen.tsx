@@ -1,3 +1,6 @@
+import { useSyncState } from '../hooks/useSyncState';
+import { RecordSyncBadge } from '../components/SyncStatus';
+import { FieldError } from '../components/FieldError';
 import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -13,45 +16,36 @@ import { RootStackParamList } from '../navigation/RootNavigator';
 type Props = NativeStackScreenProps<RootStackParamList, 'ProveedorDetail'>;
 
 export default function ProveedorDetailScreen({ route, navigation }: Props) {
+  const { revision, online } = useSyncState();
+  const [relatedError, setRelatedError] = useState('');
   const initialProveedor = route.params.proveedor;
   const [proveedor, setProveedor] = useState<Proveedor>(initialProveedor);
   const [pagos, setPagos] = useState<PagoProveedor[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Recargar datos del proveedor y pagos cada vez que recibe el foco
-  useFocusEffect(
-    useCallback(() => {
-      let isMounted = true;
-      const load = async () => {
-        try {
-          const [updatedProveedor, pagosList] = await Promise.all([
-            proveedorService.getById(initialProveedor.id),
-            pagoProveedorRepository.getByProveedor(initialProveedor.id),
-          ]);
-
-          if (isMounted) {
-            if (updatedProveedor) {
-              setProveedor(updatedProveedor);
-              navigation.setOptions({ title: updatedProveedor.nombre });
-            }
-            setPagos(pagosList);
-            setLoading(false);
-          }
-        } catch (err: any) {
-          console.log('Error recargando proveedor:', err?.message || err);
-          if (isMounted) setLoading(false);
-        }
-      };
-
-      load();
-      return () => {
-        isMounted = false;
-      };
-    }, [initialProveedor.id, navigation])
-  );
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    setRelatedError('');
+    setLoading(Boolean(online));
+    const load = async () => {
+      try {
+        const updated = await proveedorService.getById(initialProveedor.id);
+        if (active && updated) { setProveedor(updated); navigation.setOptions({ title: updated.nombre }); }
+      } catch (error: any) { if (active) setRelatedError(error.message); }
+      if (!online) { if (active) { setPagos([]); setLoading(false); } return; }
+      try {
+        const rows = await pagoProveedorRepository.getByProveedor(initialProveedor.id);
+        if (active) setPagos(rows);
+      } catch (error: any) { if (active) setRelatedError(error.message || 'No se pudieron cargar los pagos.'); }
+      finally { if (active) setLoading(false); }
+    };
+    void load();
+    return () => { active = false; };
+  }, [initialProveedor.id, navigation, revision, online]));
 
   return (
     <View style={styles.container}>
+      <RecordSyncBadge entity="proveedores" id={proveedor.id} />
       <Card style={{ marginBottom: 12 }}>
         <Text style={styles.heading}>Información del Proveedor</Text>
         <Text style={styles.label}>
@@ -95,6 +89,7 @@ export default function ProveedorDetailScreen({ route, navigation }: Props) {
       </Card>
 
       <Text style={styles.sectionTitle}>Pagos registrados</Text>
+      <FieldError message={relatedError} />
       <FlatList
         data={loading ? [] : pagos}
         keyExtractor={(p) => p.id}
@@ -115,7 +110,7 @@ export default function ProveedorDetailScreen({ route, navigation }: Props) {
         )}
         ListEmptyComponent={
           <Text style={{ textAlign: 'center', color: colors.subtext, marginTop: 12 }}>
-            {loading ? 'Cargando pagos...' : 'Este proveedor no tiene pagos registrados.'}
+            {!online ? 'La consulta de pagos requiere conexión.' : loading ? 'Cargando pagos...' : 'Este proveedor no tiene pagos registrados.'}
           </Text>
         }
         showsVerticalScrollIndicator={false}

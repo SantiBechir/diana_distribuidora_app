@@ -1,3 +1,6 @@
+import { useSyncState } from '../hooks/useSyncState';
+import { RecordSyncBadge } from '../components/SyncStatus';
+import { FieldError } from '../components/FieldError';
 import React, { useMemo, useState, useCallback } from 'react';
 import { View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -17,14 +20,17 @@ export default function ProveedoresListScreen({ navigation }: Props) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [q, setQ] = useState('');
+  const { revision } = useSyncState();
+  const [loadError, setLoadError] = useState('');
 
   const fetchProviders = useCallback(async () => {
     try {
       setLoading(true);
+      setLoadError('');
       const data = await proveedorService.getAll();
       setProviders(data);
     } catch (error: any) {
-      console.log('Error cargando proveedores:', error?.message || error);
+      setLoadError(error?.message || 'No se pudieron leer los datos locales.');
     } finally {
       setLoading(false);
     }
@@ -34,7 +40,7 @@ export default function ProveedoresListScreen({ navigation }: Props) {
   useFocusEffect(
     useCallback(() => {
       fetchProviders();
-    }, [fetchProviders])
+    }, [fetchProviders, revision])
   );
 
   const filtered = useMemo(() => {
@@ -59,6 +65,7 @@ export default function ProveedoresListScreen({ navigation }: Props) {
         style={{ marginBottom: 12 }}
       >
         <Card>
+          <RecordSyncBadge entity="proveedores" id={item.id} />
           <View style={styles.rowBetween}>
             <Text style={styles.name}>{item.nombre}</Text>
             <Text style={[styles.saldo, { color: saldoColor }]}>
@@ -83,6 +90,7 @@ export default function ProveedoresListScreen({ navigation }: Props) {
     <View style={styles.container}>
       <Text style={styles.title}>Proveedores</Text>
       <SearchBar value={q} onChangeText={setQ} placeholder="Buscar proveedor..." />
+      <FieldError message={loadError} />
       <FlatList
         contentContainerStyle={{ paddingVertical: 12 }}
         data={loading ? [] : filtered}

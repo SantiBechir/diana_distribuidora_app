@@ -1,3 +1,4 @@
+import { useSyncState } from '../hooks/useSyncState';
 import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, Alert } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -13,12 +14,14 @@ import { RootStackParamList } from '../navigation/RootNavigator';
 type Props = NativeStackScreenProps<RootStackParamList, 'Home'>;
 
 export default function HomeScreen({ navigation }: Props) {
+  const { online } = useSyncState();
   const [pedidos, setPedidos] = useState<PedidoConCliente[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
 
   const fetchPedidos = useCallback(async () => {
+    if (!online) { setPedidos([]); setLoading(false); return; }
     try {
       setLoading(true);
       setError('');
@@ -29,7 +32,7 @@ export default function HomeScreen({ navigation }: Props) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [online]);
 
   useFocusEffect(
     useCallback(() => {
@@ -127,7 +130,7 @@ export default function HomeScreen({ navigation }: Props) {
         }
         ListEmptyComponent={
           <Text style={styles.empty}>
-            {loading ? 'Cargando pedidos...' : 'No hay pedidos registrados.'}
+            {!online ? 'Podés trabajar con clientes, productos y proveedores. Los pedidos requieren conexión.' : loading ? 'Cargando pedidos...' : 'No hay pedidos registrados.'}
           </Text>
         }
         showsVerticalScrollIndicator={false}

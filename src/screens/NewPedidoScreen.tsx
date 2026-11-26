@@ -1,3 +1,4 @@
+import { useSyncState } from '../hooks/useSyncState';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -21,6 +22,7 @@ const fechaHoy = () => {
 };
 
 export default function NewPedidoScreen({ navigation }: Props) {
+  const { revision, online } = useSyncState();
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [productos, setProductos] = useState<Producto[]>([]);
   const [proveedores, setProveedores] = useState<Proveedor[]>([]);
@@ -52,7 +54,7 @@ export default function NewPedidoScreen({ navigation }: Props) {
       .catch(error => { if (active) setCatalogError(error.message || 'No se pudieron cargar los datos.'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [reload]));
+  }, [reload, revision]));
 
   // El guardado actualiza primero la protección de cambios antes de reemplazar la pantalla.
   useEffect(() => {
@@ -104,6 +106,7 @@ export default function NewPedidoScreen({ navigation }: Props) {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={100}>
       <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>Nuevo pedido</Text>
+        {!online && <Text style={styles.body}>Los pedidos todavía requieren conexión. Podés preparar el formulario con los datos locales.</Text>}
         {loading && <ActivityIndicator color={colors.primary} />}
         {!!catalogError && <View><FieldError message={catalogError} /><TouchableOpacity onPress={() => setReload(value => value + 1)}><Text style={styles.link}>Reintentar carga</Text></TouchableOpacity></View>}
         {!loading && !catalogError && (!clientes.length || !productos.length || !proveedores.length) && (
@@ -158,8 +161,8 @@ export default function NewPedidoScreen({ navigation }: Props) {
         <FieldError message={saveError} />
         {!clienteId && <Text style={styles.body}>Seleccioná un cliente para guardar.</Text>}
         {!!draft.producto_id && <Text style={styles.body}>Agregá o descartá el producto en preparación antes de guardar.</Text>}
-        <TouchableOpacity accessibilityRole="button" disabled={saving || loading || !!catalogError || !clienteId || !lineas.length || !!draft.producto_id}
-          onPress={save} style={[styles.primary, { opacity: saving || loading || !!catalogError || !clienteId || !lineas.length || !!draft.producto_id ? 0.5 : 1 }]}>
+        <TouchableOpacity accessibilityRole="button" disabled={saving || loading || !online || !!catalogError || !clienteId || !lineas.length || !!draft.producto_id}
+          onPress={save} style={[styles.primary, { opacity: saving || loading || !online || !!catalogError || !clienteId || !lineas.length || !!draft.producto_id ? 0.5 : 1 }]}>
           <Text style={styles.primaryText}>{saving ? 'Guardando…' : 'Guardar pedido'}</Text>
         </TouchableOpacity>
       </ScrollView>

@@ -1,6 +1,7 @@
 import { pedidoRepository, IPedidoRepository, CreatePedidoInput } from '../repositories';
 import { PedidoLineaInsert } from '../types/database.types';
 import { parseMoneyInput, pesosToCentavos } from '../utils/money';
+import { requireSyncedRecords } from '../offline/runtime';
 
 export type NuevaLineaPedido = Omit<PedidoLineaInsert, 'pedido_id'>;
 export interface LineaPedidoForm {
@@ -69,6 +70,9 @@ export class PedidoService {
     if (!input.lineas.length) throw new Error('Agregá al menos un producto al pedido.');
     if (input.pedido.fecha && !Number.isFinite(Date.parse(input.pedido.fecha))) throw new Error('Fecha inválida.');
     totalesPedido(input.lineas);
+    await requireSyncedRecords([{ entity: 'clientes', id: input.pedido.cliente_id },
+      ...input.lineas.flatMap(linea => [{ entity: 'productos' as const, id: linea.producto_id },
+        { entity: 'proveedores' as const, id: linea.proveedor_id }])]);
     return this.repo.create({ pedido: { cliente_id: input.pedido.cliente_id, fecha: input.pedido.fecha,
       notas: input.pedido.notas?.trim() || null, estado: 'Impago' }, lineas: input.lineas });
   }

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useFormGuard } from '../hooks/useFormGuard';
 import { FieldError } from '../components/FieldError';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView } from 'react-native';
 import { proveedorService } from '../services';
 import { colors } from '../theme/colors';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -15,29 +15,28 @@ export default function EditProveedorScreen({ navigation, route }: Props) {
   const [telefono, setTelefono] = useState(proveedor.telefono || '');
   const [direccion, setDireccion] = useState(proveedor.direccion || '');
   const [saving, setSaving] = useState(false);
-  const { markSaved } = useFormGuard([nombre, telefono, direccion], saving);
+  const [saveError, setSaveError] = useState('');
+  const { exitAfterSave } = useFormGuard([nombre, telefono, direccion], saving);
   const validation = proveedorService.validate({ nombre, telefono });
   const errors = validation.errors;
 
   const onSave = async () => {
     if (!nombre.trim()) {
-      return Alert.alert('Error', 'El nombre del proveedor es obligatorio.');
+      return setSaveError('El nombre del proveedor es obligatorio.');
     }
 
     try {
       setSaving(true);
+      setSaveError('');
       await proveedorService.update(proveedor.id, {
         nombre,
         telefono,
         direccion,
       });
 
-      markSaved();
-      Alert.alert('Éxito', 'Proveedor actualizado exitosamente.', [
-        { text: 'Aceptar', onPress: () => navigation.goBack() },
-      ]);
+      exitAfterSave();
     } catch (error: any) {
-      Alert.alert('Error', error?.message || 'No se pudo actualizar el proveedor.');
+      setSaveError(error?.message || 'No se pudo actualizar el proveedor.');
     } finally {
       setSaving(false);
     }
@@ -76,6 +75,7 @@ export default function EditProveedorScreen({ navigation, route }: Props) {
         autoCapitalize="words"
       />
 
+      <FieldError message={saveError} />
       <TouchableOpacity
         disabled={saving || !validation.isValid}
         onPress={onSave}

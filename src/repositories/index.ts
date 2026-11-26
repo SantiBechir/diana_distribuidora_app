@@ -12,9 +12,9 @@ export * from './interfaces/IPagoClienteRepository';
 export * from './interfaces/IPagoProveedorRepository';
 
 // Implementaciones Supabase
-import { SupabaseClienteRepository } from './supabase/SupabaseClienteRepository';
-import { SupabaseProductoRepository } from './supabase/SupabaseProductoRepository';
-import { SupabaseProveedorRepository } from './supabase/SupabaseProveedorRepository';
+import { OfflineClienteRepository, OfflineProductoRepository, OfflineProveedorRepository } from './local/OfflineRepositories';
+import { localStore } from '../offline/runtime';
+import { randomUUID } from 'expo-crypto';
 import { SupabasePedidoRepository } from './supabase/SupabasePedidoRepository';
 import { SupabasePagoClienteRepository } from './supabase/SupabasePagoClienteRepository';
 import { SupabasePagoProveedorRepository } from './supabase/SupabasePagoProveedorRepository';
@@ -27,9 +27,9 @@ import { IPagoClienteRepository } from './interfaces/IPagoClienteRepository';
 import { IPagoProveedorRepository } from './interfaces/IPagoProveedorRepository';
 
 // Instancias singleton exportadas para la aplicación
-export const clienteRepository: IClienteRepository = new SupabaseClienteRepository();
-export const productoRepository: IProductoRepository = new SupabaseProductoRepository();
-export const proveedorRepository: IProveedorRepository = new SupabaseProveedorRepository();
+export const clienteRepository: IClienteRepository = new OfflineClienteRepository(localStore, randomUUID);
+export const productoRepository: IProductoRepository = new OfflineProductoRepository(localStore, randomUUID);
+export const proveedorRepository: IProveedorRepository = new OfflineProveedorRepository(localStore, randomUUID);
 export const pedidoRepository: IPedidoRepository = new SupabasePedidoRepository();
 export const pagoClienteRepository: IPagoClienteRepository = new SupabasePagoClienteRepository();
 export const pagoProveedorRepository: IPagoProveedorRepository = new SupabasePagoProveedorRepository();

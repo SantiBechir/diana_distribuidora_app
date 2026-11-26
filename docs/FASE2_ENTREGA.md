@@ -19,7 +19,7 @@ npm run typecheck
 npm test
 ```
 
-Las pruebas locales cubren formatos de CUIL, importes y teléfonos, el recorrido automatizado de fase 2 con servicios reales y repositorios en memoria, propagación de errores y detección de falsos positivos del verificador de duplicados. Se comprueba además que el repositorio de pedidos use RPC y propague fallos.
+El script `src/test-fase2.ts` mantiene los casos de validación, alta, búsqueda, edición, duplicados y archivado. Las pruebas de Node incorporadas en fase 3, su alcance y sus resultados se describen en `FASE3_ENTREGA.md`.
 
 `src/test-fase2.ts` expone `runFase2Verification()`, también exportada desde `src/test-supabase.ts`. Puede ejecutarse temporalmente desde la app para probar la integración real con Supabase una vez aplicada la migración nueva. Crea datos de prueba: no es una consulta de solo lectura. Sus teléfonos son compatibles con el validador y las comprobaciones de duplicados ya no capturan su propio error de aserción ni confunden errores de red con rechazos de negocio.
 
@@ -35,4 +35,4 @@ No se registran estos recorridos como comprobados en dispositivo. La compilació
 
 ## Siguientes fases
 
-Fase 3 debe incorporar almacenamiento local y sincronización a través de los repositorios. Las pantallas completas de pedidos y pagos, la gestión de crédito, los informes y las boletas corresponden a las fases 4 a 6. Estas correcciones no declaran terminadas esas fases.
+La fase 3 incorpora almacenamiento local y sincronización a través de los repositorios; su instalación, alcance y verificaciones se registran en `FASE3_ENTREGA.md`. Las pantallas completas de pedidos y pagos, la gestión de crédito, los informes y las boletas corresponden a las fases 4 a 6. Estas correcciones no declaran terminadas esas fases.

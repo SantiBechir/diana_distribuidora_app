@@ -1,5 +1,9 @@
+import { useSyncState } from '../hooks/useSyncState';
+import { RecordSyncBadge } from '../components/SyncStatus';
+import { FieldError } from '../components/FieldError';
+import { confirmAction } from '../utils/confirmAction';
 import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { colors } from '../theme/colors';
 import { Card } from '../components/Card';
@@ -12,6 +16,8 @@ import { RootStackParamList } from '../navigation/RootNavigator';
 type Props = NativeStackScreenProps<RootStackParamList, 'ProductoDetail'>;
 
 export default function ProductoDetailScreen({ route, navigation }: Props) {
+  const { revision } = useSyncState();
+  const [actionError, setActionError] = useState('');
   const initialProducto = route.params.producto;
   const [producto, setProducto] = useState<Producto>(initialProducto);
   const [loadingAction, setLoadingAction] = useState(false);
@@ -35,70 +41,36 @@ export default function ProductoDetailScreen({ route, navigation }: Props) {
       return () => {
         isMounted = false;
       };
-    }, [initialProducto.id, navigation])
+    }, [initialProducto.id, navigation, revision])
   );
 
   const onEditar = () => {
     navigation.navigate('EditProducto', { producto });
   };
 
-  const onArchivar = () => {
-    Alert.alert(
-      'Confirmar archivado',
-      `¿Deseas archivar "${producto.nombre}"?\n\nEl producto ya no estará disponible para nuevos pedidos, pero se conservará en el historial de pedidos existentes.`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Archivar',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              setLoadingAction(true);
-              await productoService.archive(producto.id);
-              const updated = await productoService.getById(producto.id);
-              if (updated) setProducto(updated);
-              Alert.alert('Éxito', 'El producto ha sido archivado.');
-            } catch (err: any) {
-              Alert.alert('Error', err?.message || 'No se pudo archivar el producto.');
-            } finally {
-              setLoadingAction(false);
-            }
-          },
-        },
-      ]
-    );
+  const changeArchive = async (active: boolean) => {
+    if (!await confirmAction(active ? 'Restaurar producto' : 'Archivar producto',
+      active ? `¿Deseas reactivar "${producto.nombre}"?` : `¿Deseas archivar "${producto.nombre}" sin borrar su historial?`,
+      active ? 'Restaurar' : 'Archivar')) return;
+    try {
+      setActionError('');
+      setLoadingAction(true);
+      if (active) await productoService.restore(producto.id);
+      else await productoService.archive(producto.id);
+      const updated = await productoService.getById(producto.id);
+      if (updated) setProducto(updated);
+    } catch (error: any) { setActionError(error.message || 'No se pudo guardar el cambio local.'); }
+    finally { setLoadingAction(false); }
   };
-
-  const onRestaurar = () => {
-    Alert.alert(
-      'Restaurar producto',
-      `¿Deseas reactivar "${producto.nombre}" para volver a incluirlo en pedidos?`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Restaurar',
-          onPress: async () => {
-            try {
-              setLoadingAction(true);
-              await productoService.restore(producto.id);
-              const updated = await productoService.getById(producto.id);
-              if (updated) setProducto(updated);
-              Alert.alert('Éxito', 'El producto ha sido restaurado a estado activo.');
-            } catch (err: any) {
-              Alert.alert('Error', err?.message || 'No se pudo restaurar el producto.');
-            } finally {
-              setLoadingAction(false);
-            }
-          },
-        },
-      ]
-    );
-  };
+  const onArchivar = () => { void changeArchive(false); };
+  const onRestaurar = () => { void changeArchive(true); };
 
   const gananciaCentavos = producto.precio_venta_centavos - producto.precio_costo_centavos;
 
   return (
     <ScrollView style={styles.container}>
+      <FieldError message={actionError} />
+      <RecordSyncBadge entity="productos" id={producto.id} />
       <Card>
         <View style={styles.header}>
           <Text style={styles.title}>{producto.nombre}</Text>

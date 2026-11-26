@@ -1,7 +1,8 @@
+import { confirmAction } from '../utils/confirmAction';
 import React, { useState } from 'react';
 import { useFormGuard } from '../hooks/useFormGuard';
 import { FieldError } from '../components/FieldError';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView } from 'react-native';
 import { productoService } from '../services';
 import { colors } from '../theme/colors';
 import { pesosToCentavos, parseMoneyInput } from '../utils/money';
@@ -17,7 +18,8 @@ export default function NewProductoScreen({ navigation }: Props) {
   const [precioCosto, setPrecioCosto] = useState('');
   const [precioVenta, setPrecioVenta] = useState('');
   const [saving, setSaving] = useState(false);
-  const { markSaved } = useFormGuard([nombre, descripcion, unidad, precioCosto, precioVenta], saving);
+  const [saveError, setSaveError] = useState('');
+  const { exitAfterSave } = useFormGuard([nombre, descripcion, unidad, precioCosto, precioVenta], saving);
   const validation = productoService.validate({
     nombre,
     precio_costo_centavos: Math.round(parseMoneyInput(precioCosto) * 100),
@@ -28,6 +30,7 @@ export default function NewProductoScreen({ navigation }: Props) {
   const executeSave = async (costoCentavos: number, ventaCentavos: number) => {
     try {
       setSaving(true);
+      setSaveError('');
       await productoService.create({
         nombre,
         descripcion,
@@ -37,36 +40,33 @@ export default function NewProductoScreen({ navigation }: Props) {
         activo: true,
       });
 
-      markSaved();
-      Alert.alert('Éxito', 'Producto registrado exitosamente.', [
-        { text: 'Aceptar', onPress: () => navigation.goBack() },
-      ]);
+      exitAfterSave();
     } catch (error: any) {
-      Alert.alert('Error', error?.message || 'No se pudo guardar el producto.');
+      setSaveError(error?.message || 'No se pudo guardar el producto.');
     } finally {
       setSaving(false);
     }
   };
 
-  const onSave = () => {
+  const onSave = async () => {
     if (!nombre.trim()) {
-      return Alert.alert('Error', 'El nombre del producto es obligatorio.');
+      return setSaveError('El nombre del producto es obligatorio.');
     }
     if (!precioCosto.trim()) {
-      return Alert.alert('Error', 'El precio de costo es obligatorio.');
+      return setSaveError('El precio de costo es obligatorio.');
     }
     if (!precioVenta.trim()) {
-      return Alert.alert('Error', 'El precio de venta es obligatorio.');
+      return setSaveError('El precio de venta es obligatorio.');
     }
 
     const costoNum = parseMoneyInput(precioCosto);
     const ventaNum = parseMoneyInput(precioVenta);
 
     if (isNaN(costoNum) || isNaN(ventaNum)) {
-      return Alert.alert('Error', 'Los precios deben ser valores numéricos válidos.');
+      return setSaveError('Los precios deben ser valores numéricos válidos.');
     }
     if (costoNum < 0 || ventaNum < 0) {
-      return Alert.alert('Error', 'Los precios no pueden ser negativos.');
+      return setSaveError('Los precios no pueden ser negativos.');
     }
 
     const costoCentavos = pesosToCentavos(costoNum);
@@ -74,19 +74,8 @@ export default function NewProductoScreen({ navigation }: Props) {
 
     // Advertencia de margen negativo (RF CU3 Flujo de Excepción 5: Advertencia de pérdida)
     if (productoService.isMargenNegativo(costoCentavos, ventaCentavos)) {
-      Alert.alert(
-        'Advertencia de margen negativo',
-        `El precio de venta ($${ventaNum.toFixed(2)}) es menor al precio de costo ($${costoNum.toFixed(2)}).\n\n¿Deseas registrar este producto con pérdida?`,
-        [
-          { text: 'Corregir', style: 'cancel' },
-          {
-            text: 'Guardar de todas formas',
-            style: 'destructive',
-            onPress: () => executeSave(costoCentavos, ventaCentavos),
-          },
-        ]
-      );
-      return;
+      if (!await confirmAction('Advertencia de pérdida',
+        'El precio de venta es menor al costo. ¿Deseas guardar de todas formas?', 'Guardar')) return;
     }
 
     executeSave(costoCentavos, ventaCentavos);
@@ -161,6 +150,7 @@ export default function NewProductoScreen({ navigation }: Props) {
       />
       <FieldError message={errors.precio_venta} />
 
+      <FieldError message={saveError} />
       <TouchableOpacity
         disabled={saving || !validation.isValid}
         onPress={onSave}

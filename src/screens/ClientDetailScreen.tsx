@@ -1,3 +1,6 @@
+import { useSyncState } from '../hooks/useSyncState';
+import { RecordSyncBadge } from '../components/SyncStatus';
+import { FieldError } from '../components/FieldError';
 import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -13,50 +16,39 @@ import { RootStackParamList } from '../navigation/RootNavigator';
 type Props = NativeStackScreenProps<RootStackParamList, 'ClientDetail'>;
 
 export default function ClientDetailScreen({ route, navigation }: Props) {
+  const { revision, online } = useSyncState();
+  const [relatedError, setRelatedError] = useState('');
   const initialCliente = route.params.cliente;
   const [cliente, setCliente] = useState<Cliente>(initialCliente);
   const [pedidos, setPedidos] = useState<PedidoConCliente[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Recargar cliente y pedidos cada vez que la pantalla recibe el foco (ej. tras editar)
-  useFocusEffect(
-    useCallback(() => {
-      let isMounted = true;
-
-      const loadData = async () => {
-        try {
-          const [updatedClient, clientPedidos] = await Promise.all([
-            clienteService.getById(initialCliente.id),
-            pedidoRepository.getByCliente(initialCliente.id),
-          ]);
-
-          if (isMounted) {
-            if (updatedClient) {
-              setCliente(updatedClient);
-              navigation.setOptions({ title: updatedClient.nombre });
-            }
-            setPedidos(clientPedidos);
-            setLoading(false);
-          }
-        } catch (error: any) {
-          console.log('Error recargando detalle de cliente:', error?.message || error);
-          if (isMounted) setLoading(false);
-        }
-      };
-
-      loadData();
-
-      return () => {
-        isMounted = false;
-      };
-    }, [initialCliente.id, navigation])
-  );
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    setRelatedError('');
+    setLoading(Boolean(online));
+    const load = async () => {
+      try {
+        const updated = await clienteService.getById(initialCliente.id);
+        if (active && updated) { setCliente(updated); navigation.setOptions({ title: updated.nombre }); }
+      } catch (error: any) { if (active) setRelatedError(error.message); }
+      if (!online) { if (active) { setPedidos([]); setLoading(false); } return; }
+      try {
+        const rows = await pedidoRepository.getByCliente(initialCliente.id);
+        if (active) setPedidos(rows);
+      } catch (error: any) { if (active) setRelatedError(error.message || 'No se pudieron cargar los pedidos.'); }
+      finally { if (active) setLoading(false); }
+    };
+    void load();
+    return () => { active = false; };
+  }, [initialCliente.id, navigation, revision, online]));
 
   const totalAdeudado = cliente.saldo_centavos > 0 ? cliente.saldo_centavos : 0;
   const tieneCredito = cliente.saldo_centavos < 0;
 
   return (
     <View style={styles.container}>
+      <RecordSyncBadge entity="clientes" id={cliente.id} />
       <Card style={{ marginBottom: 12 }}>
         <Text style={styles.heading}>Información del Cliente</Text>
         <Text style={styles.label}>CUIL: <Text style={styles.value}>{cliente.cuil ?? 'No informado'}</Text></Text>
@@ -118,6 +110,7 @@ export default function ClientDetailScreen({ route, navigation }: Props) {
       </Card>
 
       <Text style={styles.sectionTitle}>Pedidos recientes</Text>
+      <FieldError message={relatedError} />
       <FlatList
         data={loading ? [] : pedidos}
         keyExtractor={(p) => p.id}
@@ -138,7 +131,7 @@ export default function ClientDetailScreen({ route, navigation }: Props) {
         )}
         ListEmptyComponent={
           <Text style={{ textAlign: 'center', color: colors.subtext, marginTop: 12 }}>
-            {loading ? 'Cargando pedidos...' : 'Este cliente no tiene pedidos registrados.'}
+            {!online ? 'La consulta de pedidos requiere conexión.' : loading ? 'Cargando pedidos...' : 'Este cliente no tiene pedidos registrados.'}
           </Text>
         }
         showsVerticalScrollIndicator={false}

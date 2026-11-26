@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useFormGuard } from '../hooks/useFormGuard';
 import { FieldError } from '../components/FieldError';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView } from 'react-native';
 import { clienteService } from '../services';
 import { colors } from '../theme/colors';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -18,13 +18,15 @@ export default function NewClientScreen({ navigation }: Props) {
   const [tipo, setTipo] = useState<'Regular' | 'Licitación'>('Regular');
   const [notas, setNotas] = useState('');
   const [saving, setSaving] = useState(false);
-  const { markSaved } = useFormGuard([nombre, cuil, mail, telefono, direccion, tipo, notas], saving);
+  const [saveError, setSaveError] = useState('');
+  const { exitAfterSave } = useFormGuard([nombre, cuil, mail, telefono, direccion, tipo, notas], saving);
   const validation = clienteService.validate({ nombre, cuil, mail, telefono });
   const errors = validation.errors;
 
   const onSave = async () => {
     try {
       setSaving(true);
+      setSaveError('');
       await clienteService.create({
         nombre,
         cuil,
@@ -36,12 +38,9 @@ export default function NewClientScreen({ navigation }: Props) {
         saldo_centavos: 0,
       });
 
-      markSaved();
-      Alert.alert('Éxito', 'Cliente registrado exitosamente.', [
-        { text: 'Aceptar', onPress: () => navigation.goBack() },
-      ]);
+      exitAfterSave();
     } catch (error: any) {
-      Alert.alert('Error', error?.message || 'No se pudo guardar el cliente.');
+      setSaveError(error?.message || 'No se pudo guardar el cliente.');
     } finally {
       setSaving(false);
     }
@@ -146,6 +145,7 @@ export default function NewClientScreen({ navigation }: Props) {
         numberOfLines={3}
       />
 
+      <FieldError message={saveError} />
       <TouchableOpacity
         disabled={saving || !validation.isValid}
         onPress={onSave}

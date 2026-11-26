@@ -284,6 +284,26 @@ export interface PedidoCompleto extends Pedido {
 export interface Database {
   public: {
     Tables: {
+      demo_sync_operations: {
+        Row: {
+          operation_id: string;
+          entity: 'clientes' | 'productos' | 'proveedores';
+          record_id: string;
+          action: 'create' | 'update' | 'delete';
+          payload: Json;
+          applied_at: string;
+        };
+        Insert: {
+          operation_id: string;
+          entity: 'clientes' | 'productos' | 'proveedores';
+          record_id: string;
+          action: 'create' | 'update' | 'delete';
+          payload: Json;
+          applied_at?: string;
+        };
+        Update: never;
+        Relationships: [];
+      };
       clientes: {
         Row: Omit<Cliente, 'saldo'>;
         Insert: Omit<ClienteInsert, 'saldo'>;
@@ -384,6 +404,10 @@ export interface Database {
       [_ in never]: never;
     };
     Functions: {
+      apply_demo_change: {
+        Args: { p_operation_id: string; p_entity: string; p_record_id: string; p_action: string; p_payload: Json };
+        Returns: undefined;
+      };
       guardar_pedido: {
         Args: {
           p_pedido: PedidoInsert | PedidoUpdate;
