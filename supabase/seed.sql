@@ -1,5 +1,5 @@
 -- ==============================================================================
--- FASE 1 & 2: DATOS SEMILLA PARA DEMO (Seed Data)
+-- DATOS SEMILLA PARA DEMO (Seed Data)
 -- 7 Entidades Oficiales según Diagrama de Diseño
 -- Una única base compartida, sin usuarios. Ejecutar después de todas las migraciones.
 -- ==============================================================================
@@ -15,6 +15,7 @@ DECLARE
   v_cli_hospital UUID;
   v_cli_central UUID;
   v_ped_1 UUID;
+  v_pago_1 UUID;
 BEGIN
 
     -- 1. Proveedores iniciales
@@ -22,10 +23,10 @@ BEGIN
       v_prov_notari := gen_random_uuid();
       v_prov_sanjorge := gen_random_uuid();
 
-      INSERT INTO public.proveedores (id, nombre, direccion, telefono, saldo_centavos)
+      INSERT INTO public.proveedores (id, nombre, direccion, saldo_centavos)
       VALUES
-        (v_prov_notari, 'Distribuidora Notari', 'Mercado Central Nave 2', '11-4444-5555', 0),
-        (v_prov_sanjorge, 'Quinta San Jorge', 'Ruta 14 Km 120', '3442-555566', 0);
+        (v_prov_notari, 'Distribuidora Notari', 'Mercado Central Nave 2', 0),
+        (v_prov_sanjorge, 'Quinta San Jorge', 'Ruta 14 Km 120', 0);
     ELSE
       SELECT id INTO v_prov_notari FROM public.proveedores WHERE nombre = 'Distribuidora Notari' LIMIT 1;
     END IF;
@@ -45,7 +46,7 @@ BEGIN
       SELECT id INTO v_prod_papa FROM public.productos WHERE nombre = 'Papa Negra' LIMIT 1;
     END IF;
 
-    -- 3. Clientes iniciales (saldo_centavos: >0 debe, <0 a favor / crédito)
+    -- 3. Clientes iniciales
     IF NOT EXISTS (SELECT 1 FROM public.clientes) THEN
       v_cli_pepe := gen_random_uuid();
       v_cli_hospital := gen_random_uuid();
@@ -60,25 +61,25 @@ BEGIN
       SELECT id INTO v_cli_pepe FROM public.clientes WHERE nombre = 'Verdulería Don Pepe' LIMIT 1;
     END IF;
 
-    -- 4. Pedido inicial de prueba (con líneas y pago)
+    -- 4. Pedido inicial de prueba (con línea y pago parcial)
     IF NOT EXISTS (SELECT 1 FROM public.pedidos) AND v_cli_pepe IS NOT NULL AND v_prod_papa IS NOT NULL AND v_prov_notari IS NOT NULL THEN
       v_ped_1 := gen_random_uuid();
+      v_pago_1 := gen_random_uuid();
 
-      INSERT INTO public.pedidos (id, cliente_id, total_centavos, total_costo_centavos, estado, notas)
+      INSERT INTO public.pedidos (id, cliente_id, total_centavos, total_costo_centavos, estado)
       VALUES
-        (v_ped_1, v_cli_pepe, 2400000, 1700000, 'Impago', 'Primer pedido de prueba demo');
+        (v_ped_1, v_cli_pepe, 2400000, 1700000, 'Impago');
 
       INSERT INTO public.pedido_lineas (pedido_id, producto_id, proveedor_id, cantidad, precio_unit_costo_centavos, precio_unit_venta_centavos, subtotal_costo_centavos, subtotal_venta_centavos)
       VALUES
         (v_ped_1, v_prod_papa, v_prov_notari, 2, 850000, 1200000, 1700000, 2400000);
 
-      INSERT INTO public.pagos_clientes (cliente_id, pedido_id, monto_centavos, metodo_pago, notas)
+      INSERT INTO public.pagos_clientes (id, cobro_id, cliente_id, pedido_id, monto_centavos)
       VALUES
-        (v_cli_pepe, v_ped_1, 1000000, 'Efectivo', 'Seña del pedido');
+        (v_pago_1, v_pago_1, v_cli_pepe, v_ped_1, 1000000);
 
-      UPDATE public.pedidos SET estado = 'Pagado Parcialmente' WHERE id = v_ped_1;
-      UPDATE public.clientes SET saldo_centavos = 1400000 WHERE id = v_cli_pepe;
-      UPDATE public.proveedores SET saldo_centavos = 1700000 WHERE id = v_prov_notari;
+      PERFORM public.recalcular_cliente(v_cli_pepe);
+      PERFORM public.recalcular_proveedor(v_prov_notari);
     END IF;
 
 END $$;

@@ -66,13 +66,57 @@ export class SyncEngine {
       this.rerun = false;
       const queue = await this.store.queue();
       let serverAvailable = true;
-      for (const change of queue) {
+      // Los catálogos se envían antes que pedidos y pagos.
+      const financiero = (c: Change) => c.entity === 'pedidos' || c.entity === 'pagos_clientes' || c.entity === 'pagos_proveedores';
+      const ordered = queue.sort((a, b) => Number(financiero(a)) - Number(financiero(b)));
+      const bloqueadas = new Set<string>();
+      for (const change of ordered) {
         if (!this.state.online) return;
-        if (change.status === 'failed' || change.retryAt > this.clock()) continue;
+        const cuentas: string[] =
+          change.entity === 'pagos_clientes'
+            ? [String(change.payload.cliente_id)]
+            : change.entity === 'pagos_proveedores'
+              ? [String(change.payload.proveedor_id)]
+              : change.entity === 'pedidos'
+                ? ((change.payload.cuentas as string[]) ?? [
+                    String(change.payload.cliente_id),
+                    ...(change.payload.lineas as { proveedor_id: string }[]).map(l => l.proveedor_id),
+                  ])
+                : [change.recordId];
+
+        if (cuentas.some(id => bloqueadas.has(id)) || change.status === 'failed' || change.retryAt > this.clock()) {
+          cuentas.forEach(id => bloqueadas.add(id));
+          continue;
+        }
+        if (change.entity === 'pedidos') {
+          const refs = new Set([
+            change.payload.cliente_id,
+            ...(change.payload.lineas as { producto_id: string; proveedor_id: string }[]).flatMap(line => [line.producto_id, line.proveedor_id]),
+          ]);
+          if ((await this.store.queue()).some(other => !financiero(other) && refs.has(other.recordId))) {
+            cuentas.forEach(id => bloqueadas.add(id));
+            continue;
+          }
+        }
+        if (change.entity === 'pagos_clientes') {
+          const refs = new Set([change.payload.cliente_id, ...((change.payload.pedidos as string[]) ?? [])]);
+          if ((await this.store.queue()).some(other => other.operationId !== change.operationId && refs.has(other.recordId))) {
+            cuentas.forEach(id => bloqueadas.add(id));
+            continue;
+          }
+        }
+        if (change.entity === 'pagos_proveedores') {
+          const provId = String(change.payload.proveedor_id);
+          if ((await this.store.queue()).some(other => other.entity === 'proveedores' && other.recordId === provId)) {
+            cuentas.forEach(id => bloqueadas.add(id));
+            continue;
+          }
+        }
         try {
           await this.remote.apply(change);
           await this.store.acknowledge(change);
         } catch (error: unknown) {
+          cuentas.forEach(id => bloqueadas.add(id));
           const failure = error as { message?: string; retryable?: boolean };
           const permanent = failure.retryable === false;
           const message = failure.message || 'No se pudo enviar el cambio.';
@@ -82,10 +126,9 @@ export class SyncEngine {
         }
       }
       if (!serverAvailable || !this.state.online) return;
-      // Proteger escrituras concurrentes y operaciones confirmadas mientras se descarga.
       const barrier = await this.store.barrier();
       const snapshots = await Promise.all(entities.map(async entity => ({ entity, rows: await this.remote.list(entity) })));
-      for (const { entity, rows } of snapshots) await this.store.merge(entity, rows, barrier);
+      await this.store.mergeAll(snapshots, barrier);
       const stamp = new Date(this.clock()).toISOString();
       await this.store.setMeta('last_sync', stamp);
       this.publish({ lastSyncedAt: stamp });

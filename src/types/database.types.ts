@@ -1,5 +1,5 @@
 /**
- * Tipos de datos alineados con el esquema de base de datos Supabase (Fase 1).
+ * Tipos de datos alineados con el esquema de base de datos Supabase.
  * 7 Entidades Oficiales según Diagrama de Diseño:
  * 1. clientes
  * 2. productos
@@ -32,8 +32,8 @@ export interface Cliente {
   mail: string | null;
   tipo: TipoCliente;
   notas?: string | null;
-  saldo_centavos: number; // Saldo deudor en centavos (>0 debe, <0 a favor / crédito)
-  saldo: number; // Compatibilidad con vistas previas (en pesos)
+  saldo_centavos: number; // Saldo deudor en centavos
+  saldo: number; // Compatibilidad en pesos
   created_at: string;
   updated_at?: string;
 }
@@ -45,9 +45,9 @@ export interface Producto {
   unidad: UnidadProducto;
   precio_costo_centavos: number; // En centavos
   precio_venta_centavos: number; // En centavos
-  precio_costo: number; // Compatibilidad con vistas previas
-  precio_venta: number; // Compatibilidad con vistas previas
-  activo: boolean; // Permite archivar producto sin borrar historial de pedidos
+  precio_costo: number; // Compatibilidad en pesos
+  precio_venta: number; // Compatibilidad en pesos
+  activo: boolean; // Baja lógica sin borrar historial de pedidos
   created_at: string;
   updated_at?: string;
 }
@@ -56,9 +56,8 @@ export interface Proveedor {
   id: string; // UUID
   nombre: string;
   direccion: string | null;
-  telefono?: string | null;
   saldo_centavos: number; // Deuda con el proveedor en centavos
-  saldo: number; // Compatibilidad con vistas previas
+  saldo: number; // Compatibilidad en pesos
   created_at: string;
   updated_at?: string;
 }
@@ -70,9 +69,8 @@ export interface Pedido {
   fecha: string;
   total_centavos: number; // Total venta en centavos
   total_costo_centavos: number; // Total costo en centavos
-  total: number; // Compatibilidad con vistas previas
+  total: number; // Compatibilidad en pesos
   estado: EstadoPedido;
-  notas?: string | null;
   created_at: string;
   updated_at?: string;
 }
@@ -94,13 +92,12 @@ export interface PedidoLinea {
 
 export interface PagoCliente {
   id: string; // UUID
+  cobro_id: string; // UUID que agrupa pagos de múltiples pedidos (RF4.1)
   cliente_id: string; // UUID
   pedido_id: string; // UUID OBLIGATORIO: cada pago pertenece a un pedido
   monto_centavos: number; // Importe en centavos
   monto: number; // Compatibilidad
   fecha: string;
-  metodo_pago?: string | null;
-  notas?: string | null;
   created_at: string;
 }
 
@@ -110,8 +107,6 @@ export interface PagoProveedor {
   monto_centavos: number; // Importe en centavos
   monto: number; // Compatibilidad
   fecha: string;
-  metodo_pago?: string | null;
-  notas?: string | null;
   created_at: string;
 }
 
@@ -177,7 +172,6 @@ export interface ProveedorInsert {
   id?: string;
   nombre: string;
   direccion?: string | null;
-  telefono?: string | null;
   saldo_centavos?: number;
   saldo?: number;
   created_at?: string;
@@ -187,7 +181,6 @@ export interface ProveedorInsert {
 export interface ProveedorUpdate {
   nombre?: string;
   direccion?: string | null;
-  telefono?: string | null;
   saldo_centavos?: number;
   saldo?: number;
   updated_at?: string;
@@ -201,7 +194,6 @@ export interface PedidoInsert {
   total_costo_centavos?: number;
   total?: number;
   estado?: EstadoPedido;
-  notas?: string | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -213,7 +205,6 @@ export interface PedidoUpdate {
   total_costo_centavos?: number;
   total?: number;
   estado?: EstadoPedido;
-  notas?: string | null;
   updated_at?: string;
 }
 
@@ -234,13 +225,12 @@ export interface PedidoLineaInsert {
 
 export interface PagoClienteInsert {
   id?: string;
+  cobro_id?: string;
   cliente_id: string;
   pedido_id: string;
   monto_centavos: number;
   monto?: number;
   fecha?: string;
-  metodo_pago?: string | null;
-  notas?: string | null;
   created_at?: string;
 }
 
@@ -250,8 +240,6 @@ export interface PagoProveedorInsert {
   monto_centavos: number;
   monto?: number;
   fecha?: string;
-  metodo_pago?: string | null;
-  notas?: string | null;
   created_at?: string;
 }
 
@@ -287,7 +275,7 @@ export interface Database {
       demo_sync_operations: {
         Row: {
           operation_id: string;
-          entity: 'clientes' | 'productos' | 'proveedores';
+          entity: 'clientes' | 'productos' | 'proveedores' | 'pedidos' | 'pagos_clientes' | 'pagos_proveedores';
           record_id: string;
           action: 'create' | 'update' | 'delete';
           payload: Json;
@@ -295,7 +283,7 @@ export interface Database {
         };
         Insert: {
           operation_id: string;
-          entity: 'clientes' | 'productos' | 'proveedores';
+          entity: 'clientes' | 'productos' | 'proveedores' | 'pedidos' | 'pagos_clientes' | 'pagos_proveedores';
           record_id: string;
           action: 'create' | 'update' | 'delete';
           payload: Json;
@@ -337,7 +325,7 @@ export interface Database {
         ];
       };
       pedido_lineas: {
-        Row: Omit<PedidoLinea, 'precio_unit_costo' | 'precio_unit_venta'>;
+        Row: Omit<PedidoLinea, 'precio_unit_costo' | 'precio_unit_venta'> & { orden: number };
         Insert: Omit<PedidoLineaInsert, 'precio_unit_costo' | 'precio_unit_venta'>;
         Update: Partial<PedidoLineaInsert>;
         Relationships: [
@@ -401,9 +389,21 @@ export interface Database {
       };
     };
     Views: {
-      [_ in never]: never;
+      pedidos_demo: { Row: { id: string; detalle: Json }; Relationships: [] };
     };
     Functions: {
+      apply_pago_cliente_change: {
+        Args: { p_operation_id: string; p_cobro_id: string; p_action: string; p_payload: Json };
+        Returns: undefined;
+      };
+      apply_pago_proveedor_change: {
+        Args: { p_operation_id: string; p_pago_id: string; p_action: string; p_payload: Json };
+        Returns: undefined;
+      };
+      apply_pedido_change: {
+        Args: { p_operation_id: string; p_record_id: string; p_action: string; p_payload: Json };
+        Returns: undefined;
+      };
       apply_demo_change: {
         Args: { p_operation_id: string; p_entity: string; p_record_id: string; p_action: string; p_payload: Json };
         Returns: undefined;
@@ -420,6 +420,8 @@ export interface Database {
         Args: { p_id: string };
         Returns: undefined;
       };
+      recalcular_cliente: { Args: { cid: string }; Returns: undefined };
+      recalcular_proveedor: { Args: { vid: string }; Returns: undefined };
     };
     Enums: {
       tipo_cliente: TipoCliente;

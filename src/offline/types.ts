@@ -1,4 +1,4 @@
-export const entities = ['clientes', 'productos', 'proveedores'] as const;
+export const entities = ['clientes', 'productos', 'proveedores', 'pedidos', 'pagos_clientes', 'pagos_proveedores'] as const;
 export type Entity = typeof entities[number];
 export type Row = { id: string; nombre: string; created_at: string; updated_at: string } & Record<string, unknown>;
 export type Action = 'create' | 'update' | 'delete';
@@ -30,7 +30,10 @@ export const recordKey = (entity: Entity, id: string) => `${entity}:${id}`;
 export const writableColumns: Record<Entity, readonly string[]> = {
   clientes: ['nombre', 'cuil', 'direccion', 'telefono', 'mail', 'tipo', 'notas', 'saldo_centavos'],
   productos: ['nombre', 'descripcion', 'unidad', 'precio_costo_centavos', 'precio_venta_centavos', 'activo'],
-  proveedores: ['nombre', 'direccion', 'telefono', 'saldo_centavos'],
+  proveedores: ['nombre', 'direccion', 'saldo_centavos'],
+  pedidos: ['nombre', 'detalle'],
+  pagos_clientes: ['nombre', 'cliente_id', 'fecha', 'monto_centavos', 'pedidos', 'reparto'],
+  pagos_proveedores: ['nombre', 'proveedor_id', 'fecha', 'monto_centavos'],
 };
 
 export function writableData(entity: Entity, input: Record<string, unknown>) {

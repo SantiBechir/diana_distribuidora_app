@@ -23,6 +23,9 @@ function load(file) {
   return exports;
 }
 const { LocalStore } = load('src/offline/LocalStore.ts');
+const { OfflinePedidoRepository } = load('src/repositories/local/OfflinePedidoRepository.ts');
+const { clientesVisibles } = load('src/utils/clientSearch.ts');
+const { matchesPedido, proveedoresDePedido } = load('src/utils/pedido.ts');
 const { SyncEngine } = load('src/offline/SyncEngine.ts');
 const { OfflineClienteRepository, OfflineProductoRepository, OfflineProveedorRepository } = load('src/repositories/local/OfflineRepositories.ts');
 
@@ -39,22 +42,34 @@ function local(filename = ':memory:') {
     async all(sql, ...args) { return db.prepare(sql).all(...args); },
   };
   const store = new LocalStore(async () => connection, randomUUID);
-  return { db, store, close: () => db.close(), rejectQueue: () => { rejectQueue = true; },
-    clientes: new OfflineClienteRepository(store, randomUUID), productos: new OfflineProductoRepository(store, randomUUID),
-    proveedores: new OfflineProveedorRepository(store, randomUUID) };
+  return {
+    db, store, close: () => db.close(), rejectQueue: () => { rejectQueue = true; },
+    pedidos: new OfflinePedidoRepository(store, randomUUID),
+    clientes: new OfflineClienteRepository(store, randomUUID),
+    productos: new OfflineProductoRepository(store, randomUUID),
+    proveedores: new OfflineProveedorRepository(store, randomUUID),
+  };
 }
 
 function server() {
-  const records = { clientes: new Map(), productos: new Map(), proveedores: new Map() };
+  const records = {
+    clientes: new Map(),
+    productos: new Map(),
+    proveedores: new Map(),
+    pedidos: new Map(),
+    pagos_clientes: new Map(),
+    pagos_proveedores: new Map(),
+  };
   const receipts = new Set();
-  return { records, receipts,
+  return {
+    records, receipts,
     async apply(change) {
       if (receipts.has(change.operationId)) return;
       const table = records[change.entity];
       if (change.action === 'delete') table.delete(change.recordId);
       else {
         if (change.action === 'update' && !table.has(change.recordId)) throw Object.assign(new Error('El registro fue eliminado'), { retryable: false });
-        table.set(change.recordId, { ...table.get(change.recordId), ...change.payload, id: change.recordId, updated_at: '2026-11-04T12:00:00Z' });
+        table.set(change.recordId, { ...table.get(change.recordId), ...change.payload, id: change.recordId, updated_at: '2026-11-27T12:00:00Z' });
       }
       receipts.add(change.operationId);
     },
@@ -62,7 +77,7 @@ function server() {
   };
 }
 
-test('Alta, edición, búsqueda y archivado funcionan sin servidor y sobreviven al cierre', async () => {
+test('Alta, edición, búsqueda y baja de producto funcionan sin servidor y sobreviven al cierre', async () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'diana-offline-'));
   const filename = path.join(folder, 'demo.db');
   let app = local(filename);
@@ -71,8 +86,8 @@ test('Alta, edición, búsqueda y archivado funcionan sin servidor y sobreviven 
     await app.clientes.update(cliente.id, { nombre: 'Cliente editado', telefono: '3442-456789' });
     const producto = await app.productos.create({ nombre: 'Papas', precio_costo_centavos: 101, precio_venta_centavos: 203 });
     await app.productos.archive(producto.id);
-    const proveedor = await app.proveedores.create({ nombre: 'Proveedor', saldo_centavos: 12345 });
-    await app.proveedores.update(proveedor.id, { telefono: '3442-456789' });
+    const proveedor = await app.proveedores.create({ nombre: 'Proveedor', direccion: 'Ruta 14' });
+    await app.proveedores.update(proveedor.id, { direccion: 'Ruta 14 Km 120' });
     assert.equal((await app.clientes.search('20334445559'))[0].id, cliente.id);
     const pending = await app.store.queue();
     assert.equal(pending.length, 3);
@@ -83,7 +98,7 @@ test('Alta, edición, búsqueda y archivado funcionan sin servidor y sobreviven 
     assert.equal((await app.clientes.getById(cliente.id)).notas, 'Entrega mañana');
     assert.equal((await app.productos.getAll()).length, 0);
     assert.equal((await app.productos.getAll(true))[0].activo, false);
-    assert.equal((await app.proveedores.getById(proveedor.id)).saldo_centavos, 12345);
+    assert.equal((await app.proveedores.getById(proveedor.id)).direccion, 'Ruta 14 Km 120');
     assert.deepEqual((await app.store.queue()).map(item => item.operationId), pending.map(item => item.operationId));
     const remote = server();
     const engine = new SyncEngine(app.store, remote);
@@ -115,10 +130,12 @@ test('Corte después del commit remoto y reinicio: reintenta el mismo UUID sin d
   let app = local(filename);
   const remote = server();
   let loseResponse = true;
-  const gateway = { ...remote, async apply(change) {
-    await remote.apply(change);
-    if (loseResponse) { loseResponse = false; throw new Error('Conexión cortada después del commit'); }
-  } };
+  const gateway = {
+    ...remote, async apply(change) {
+      await remote.apply(change);
+      if (loseResponse) { loseResponse = false; throw new Error('Conexión cortada después del commit'); }
+    },
+  };
   try {
     const cliente = await app.clientes.create({ nombre: 'Sin duplicados' });
     const operationId = (await app.store.queue())[0].operationId;
@@ -143,10 +160,12 @@ test('Una edición durante un envío no se confirma ni se pierde con la respuest
   const remote = server();
   const cliente = await app.clientes.create({ nombre: 'Nombre inicial' });
   let edit = true;
-  const gateway = { ...remote, async apply(change) {
-    await remote.apply(change);
-    if (edit) { edit = false; await app.clientes.update(cliente.id, { nombre: 'Nombre nuevo' }); }
-  } };
+  const gateway = {
+    ...remote, async apply(change) {
+      await remote.apply(change);
+      if (edit) { edit = false; await app.clientes.update(cliente.id, { nombre: 'Nombre nuevo' }); }
+    },
+  };
   try {
     const engine = new SyncEngine(app.store, gateway);
     await engine.initialize(); engine.setOnline(true); await engine.sync();
@@ -182,10 +201,12 @@ test('Los errores permanentes quedan visibles y corregir el registro genera un r
   const app = local();
   const remote = server();
   let reject = true;
-  const gateway = { ...remote, async apply(change) {
-    if (reject) throw Object.assign(new Error('Dato rechazado por el servidor'), { retryable: false });
-    await remote.apply(change);
-  } };
+  const gateway = {
+    ...remote, async apply(change) {
+      if (reject) throw Object.assign(new Error('Dato rechazado por el servidor'), { retryable: false });
+      await remote.apply(change);
+    },
+  };
   try {
     const cliente = await app.clientes.create({ nombre: 'Para corregir' });
     const first = (await app.store.queue())[0].operationId;
@@ -205,19 +226,162 @@ test('Los errores permanentes quedan visibles y corregir el registro genera un r
   } finally { app.close(); }
 });
 
-test('Las ediciones envían solo sus campos y no pisan saldos actualizados por el servidor', async () => {
+test('Las ediciones envían solo sus campos modificados', async () => {
   const app = local();
   const remote = server();
   try {
-    const cliente = await app.clientes.create({ nombre: 'Cliente', saldo_centavos: 100 });
+    const cliente = await app.clientes.create({ nombre: 'Cliente' });
     const engine = new SyncEngine(app.store, remote);
     await engine.initialize(); engine.setOnline(true); await engine.sync();
     engine.setOnline(false);
-    remote.records.clientes.get(cliente.id).saldo_centavos = 999;
     await app.clientes.update(cliente.id, { nombre: 'Nuevo nombre' });
     assert.deepEqual((await app.store.queue())[0].payload, { nombre: 'Nuevo nombre' });
     engine.setOnline(true); await engine.sync();
-    assert.equal((await app.clientes.getById(cliente.id)).saldo_centavos, 999);
+    assert.equal((await app.clientes.getById(cliente.id)).nombre, 'Nuevo nombre');
+  } finally { app.close(); }
+});
+
+test('Clientes recientes limita la vista inicial y busca en todo el catálogo', () => {
+  const clientes = Array.from({ length: 12 }, (_, i) => ({
+    id: String(i), nombre: 'Almacén ' + i,
+    cuil: i === 0 ? '20-33444555-9' : null, created_at: new Date(2026, 0, i + 1).toISOString(),
+  }));
+  assert.deepEqual(clientesVisibles(clientes, '').map(c => c.id), ['11', '10', '9', '8', '7', '6', '5', '4', '3', '2']);
+  assert.deepEqual(clientesVisibles(clientes, '20334445559').map(c => c.id), ['0']);
+  assert.equal(clientesVisibles(clientes, 'almacén').length, 12);
+});
+
+async function fixturePedido(app) {
+  const cliente = await app.clientes.create({ nombre: 'Cliente' });
+  const producto = await app.productos.create({ nombre: 'Mercadería', precio_costo_centavos: 200, precio_venta_centavos: 400 });
+  const proveedor = await app.proveedores.create({ nombre: 'Distribuidora Notari' });
+  return {
+    pedido: { cliente_id: cliente.id, fecha: '2026-11-26T12:00:00Z' },
+    lineas: [{
+      producto_id: producto.id, proveedor_id: proveedor.id, cantidad: 2,
+      precio_unit_costo_centavos: 300000, precio_unit_venta_centavos: 500000,
+    }],
+  };
+}
+
+test('Pedido completo sobrevive al cierre, conserva UUID, aplica filtros y calcula la ganancia editada', async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'diana-pedido-'));
+  const filename = path.join(folder, 'app.db');
+  let app = local(filename);
+  try {
+    const input = await fixturePedido(app);
+    const p = await app.pedidos.create(input);
+    const linea = { ...p.pedido_lineas[0], cantidad: 3 };
+    await app.pedidos.update(p.id, { lineas: [linea] });
+    const op = (await app.store.queue()).find(q => q.entity === 'pedidos');
+    assert.equal(op.action, 'create');
+    app.close(); app = local(filename);
+    const restored = await app.pedidos.getById(p.id);
+    assert.equal(restored.total_costo_centavos, 900000);
+    assert.equal(restored.total_centavos, 1500000);
+    assert.equal(await app.pedidos.getGananciaTotal(), 600000);
+    assert.equal(restored.pedido_lineas[0].id, linea.id);
+    assert.equal((await app.store.queue()).find(q => q.entity === 'pedidos').operationId, op.operationId);
+    const filtros = { clienteId: input.pedido.cliente_id, estado: 'Impago', desde: new Date(p.fecha), hasta: new Date(p.fecha) };
+    assert.equal((await app.pedidos.getAll(filtros)).length, 1);
+    for (const cambio of [{ estado: 'Cancelado' }, { clienteId: randomUUID() }, { desde: new Date('2026-11-27') }])
+      assert.equal((await app.pedidos.getAll({ ...filtros, ...cambio })).length, 0);
+    await app.pedidos.cancel(p.id);
+    await assert.rejects(() => app.pedidos.update(p.id, { lineas: [linea] }), /sin cobros/);
+    assert.equal((await app.pedidos.getById(p.id)).pedido_lineas.length, 1);
+    assert.equal(await app.pedidos.getGananciaTotal(), 0);
+  } finally { app.close(); fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
+test('RF3.5 y RF3.3: el último pedido actualiza el producto y editar manualmente el producto tiene efecto real', async () => {
+  const app = local();
+  try {
+    const input = await fixturePedido(app);
+    const productoId = input.lineas[0].producto_id;
+    const primero = await app.pedidos.create(input);
+    assert.equal((await app.productos.getById(productoId)).precio_costo_centavos, 300000);
+    assert.equal((await app.productos.getById(productoId)).precio_venta_centavos, 500000);
+
+    // Edición manual en catálogo (RF3.3) prevalece y no queda tapada por el pedido anterior.
+    await app.productos.update(productoId, { precio_costo_centavos: 350000, precio_venta_centavos: 550000 });
+    assert.equal((await app.productos.getById(productoId)).precio_costo_centavos, 350000);
+    assert.equal((await app.productos.getById(productoId)).precio_venta_centavos, 550000);
+
+    // Pedido retroactivo (fecha más vieja) no pisa el precio actual.
+    const retro = await app.pedidos.create({
+      pedido: { ...input.pedido, fecha: '2026-01-01T12:00:00Z' },
+      lineas: [{ ...input.lineas[0], precio_unit_costo_centavos: 50, precio_unit_venta_centavos: 60 }],
+    });
+    assert.equal((await app.productos.getById(productoId)).precio_venta_centavos, 550000);
+
+    // Un nuevo pedido más reciente sí vuelve a actualizar los precios del producto (RF3.5).
+    await new Promise(resolve => setTimeout(resolve, 5));
+    const segunda = { ...input.lineas[0], precio_unit_costo_centavos: 80000, precio_unit_venta_centavos: 120000 };
+    const ultimo = await app.pedidos.create({ pedido: input.pedido, lineas: [...input.lineas, segunda] });
+    assert.equal((await app.productos.getById(productoId)).precio_costo_centavos, 80000);
+    assert.equal((await app.productos.getById(productoId)).precio_venta_centavos, 120000);
+
+    // Editar el último pedido actualiza el precio y cancelar restaura el del vigente anterior.
+    await app.pedidos.update(ultimo.id, { lineas: [{ ...segunda, precio_unit_venta_centavos: 130000 }] });
+    assert.equal((await app.productos.getById(productoId)).precio_venta_centavos, 130000);
+    await app.pedidos.cancel(ultimo.id);
+    assert.equal((await app.productos.getById(productoId)).precio_venta_centavos, 500000);
+    assert.equal((await app.pedidos.getById(primero.id)).pedido_lineas[0].precio_unit_venta_centavos, 500000);
+    assert.equal((await app.pedidos.getById(retro.id)).pedido_lineas[0].precio_unit_venta_centavos, 60);
+  } finally { app.close(); }
+});
+
+test('Búsqueda libre de pedidos por cliente, proveedor, fecha y número de pedido (CU2 FA3)', async () => {
+  const app = local();
+  try {
+    const input = await fixturePedido(app);
+    const p = await app.pedidos.create(input);
+    const conNumero = { ...p, numero_pedido: 42 };
+    assert.equal(proveedoresDePedido(conNumero), 'Distribuidora Notari');
+    assert.equal(matchesPedido(conNumero, 'cliente'), true);
+    assert.equal(matchesPedido(conNumero, 'notari'), true);
+    assert.equal(matchesPedido(conNumero, '#42'), true);
+    assert.equal(matchesPedido(conNumero, '42'), true);
+    assert.equal(matchesPedido(conNumero, '2026-11-26'), true);
+    assert.equal(matchesPedido(conNumero, 'inexistente'), false);
+  } finally { app.close(); }
+});
+
+test('El detalle con cobros permanece consultable y bloquea editar y cancelar localmente', async () => {
+  const app = local();
+  try {
+    const input = await fixturePedido(app);
+    const pedido = await app.pedidos.create(input);
+    await app.store.acknowledge((await app.store.queue()).find(q => q.entity === 'pedidos'));
+    const row = await app.store.get('pedidos', pedido.id);
+    const detalle = { ...pedido, estado: 'Pagado Parcialmente', pagos_clientes: [{ id: randomUUID(), cobro_id: randomUUID(), monto_centavos: 250 }] };
+    await app.store.merge('pedidos', [{ ...row, detalle }], await app.store.barrier());
+    assert.equal((await app.pedidos.getById(pedido.id)).pagos_clientes.length, 1);
+    await assert.rejects(() => app.pedidos.cancel(pedido.id), /sin cobros/);
+    await assert.rejects(() => app.pedidos.update(pedido.id, input), /sin cobros/);
+    assert.equal((await app.store.queue()).filter(change => change.entity === 'pedidos').length, 0);
+  } finally { app.close(); }
+});
+
+test('Un catálogo rechazado detiene su pedido; un cobro concurrente deja la edición fallida en la cola', async () => {
+  const app = local(); const remote = server(); let rechazarProveedor = true; let intentosPedido = 0;
+  try {
+    const input = await fixturePedido(app);
+    const p = await app.pedidos.create(input);
+    const engine = new SyncEngine(app.store, {
+      ...remote, async apply(change) {
+        if (change.entity === 'proveedores' && rechazarProveedor) throw Object.assign(new Error('Proveedor rechazado'), { retryable: false });
+        if (change.entity === 'pedidos') { intentosPedido++; throw Object.assign(new Error('El pedido ya tiene cobros'), { retryable: false }); }
+        await remote.apply(change);
+      },
+    });
+    await engine.initialize(); engine.setOnline(true); await engine.sync();
+    assert.equal(intentosPedido, 0);
+    rechazarProveedor = false; await engine.retry();
+    assert.equal(intentosPedido, 1);
+    const pendiente = (await app.store.queue()).find(q => q.entity === 'pedidos');
+    assert.equal(pendiente.status, 'failed'); assert.match(pendiente.error, /cobros/);
+    assert.equal((await app.pedidos.getById(p.id)).pedido_lineas.length, 1);
   } finally { app.close(); }
 });
 
@@ -234,5 +398,142 @@ test('Eliminar un alta pendiente conserva una operación de eliminación por si 
     await engine.initialize(); engine.setOnline(true); await engine.sync();
     assert.equal(remote.records.clientes.size, 0);
     assert.equal((await app.store.queue()).length, 0);
+  } finally { app.close(); }
+});
+
+async function registrarCobro(app, draft, esNuevo = true) {
+  const id = draft.id ?? randomUUID();
+  const datos = (await app.store.finanzas()).prepararCobro({
+    id, fecha: '2026-11-26T12:00:00Z', ...draft,
+  });
+  await app.store.write('pagos_clientes', id, { nombre: 'Cobro de cliente', ...datos }, esNuevo);
+  return datos;
+}
+
+async function registrarPagoProv(app, draft, esNuevo = true) {
+  const id = draft.id ?? randomUUID();
+  const datos = (await app.store.finanzas()).prepararPagoProveedor({
+    id, fecha: '2026-11-26T12:00:00Z', ...draft,
+  });
+  await app.store.write('pagos_proveedores', id, { nombre: 'Pago a proveedor', ...datos }, esNuevo);
+  return datos;
+}
+
+test('Cobros múltiples persisten, se corrigen y rechazan excedentes (sin crédito)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'diana-pagos-'));
+  const file = path.join(dir, 'app.db'); let app = local(file);
+  try {
+    const input = await fixturePedido(app);
+    const titular = input.pedido.cliente_id;
+    let dia = 1;
+    const nuevo = precio => app.pedidos.create({
+      ...input,
+      pedido: { ...input.pedido, fecha: new Date(2026, 0, dia++, 12).toISOString() },
+      lineas: [{ ...input.lineas[0], cantidad: 1, precio_unit_venta_centavos: precio }],
+    });
+    const a = await nuevo(1000000), b = await nuevo(800000);
+
+    // Rechaza cobrar más del saldo pendiente de los pedidos seleccionados (sin crédito)
+    await assert.rejects(
+      () => registrarCobro(app, { cliente_id: titular, pedidos: [a.id], monto_centavos: 1200000 }),
+      /supera/
+    );
+
+    const cobro = await registrarCobro(app, { cliente_id: titular, pedidos: [b.id, a.id], monto_centavos: 1200000 });
+    assert.deepEqual(cobro.reparto, { [a.id]: 1000000, [b.id]: 200000 });
+    assert.equal((await app.pedidos.getById(a.id)).estado, 'Pagado');
+    assert.equal((await app.pedidos.getById(b.id)).estado, 'Pagado Parcialmente');
+
+    // Modificar pago reduciendo monto: B vuelve a Impago y A queda Pagado Parcialmente
+    const corregido = await registrarCobro(app, { id: cobro.id, cliente_id: titular, pedidos: [a.id, b.id], monto_centavos: 700000 }, false);
+    assert.deepEqual(corregido.reparto, { [a.id]: 700000 });
+    assert.equal((await app.pedidos.getById(a.id)).estado, 'Pagado Parcialmente');
+    assert.equal((await app.pedidos.getById(b.id)).estado, 'Impago');
+
+    app.close(); app = local(file);
+    const fin = await app.store.finanzas();
+    assert.deepEqual(fin.cliente(titular), { deuda: 1100000 });
+    assert.equal(fin.cobrosDeCliente(titular).length, 1);
+    assert.equal(fin.cobrosDeCliente(titular)[0].monto_centavos, 700000);
+  } finally { app.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Deudas independientes por proveedor, corrección del pago y protección al cancelar mercadería ya pagada', async () => {
+  const app = local();
+  try {
+    const input = await fixturePedido(app);
+    const titular = input.lineas[0].proveedor_id;
+    const otro = await app.proveedores.create({ nombre: 'Otro proveedor' });
+    const p = await app.pedidos.create({
+      ...input,
+      lineas: [
+        { ...input.lineas[0], cantidad: 1, precio_unit_costo_centavos: 1000000 },
+        { ...input.lineas[0], proveedor_id: otro.id, cantidad: 1, precio_unit_costo_centavos: 45000 },
+      ],
+    });
+    const pago = await registrarPagoProv(app, { proveedor_id: titular, monto_centavos: 400000 });
+    assert.equal((await app.proveedores.getById(titular)).saldo_centavos, 600000);
+    assert.equal((await app.proveedores.getById(otro.id)).saldo_centavos, 45000);
+    await assert.rejects(() => registrarPagoProv(app, { proveedor_id: titular, monto_centavos: 600100 }), /supera/);
+    await assert.rejects(() => app.pedidos.cancel(p.id), /superiores/);
+    await registrarPagoProv(app, { id: pago.id, proveedor_id: titular, monto_centavos: 250000 }, false);
+    assert.equal((await app.proveedores.getById(titular)).saldo_centavos, 750000);
+    await app.pedidos.update(p.id, { lineas: [{ ...input.lineas[0], cantidad: 1, precio_unit_costo_centavos: 800000 }] });
+    assert.equal((await app.proveedores.getById(titular)).saldo_centavos, 550000);
+    assert.equal((await app.proveedores.getById(otro.id)).saldo_centavos, 0);
+  } finally { app.close(); }
+});
+
+test('Migrar SQLite v1 a v3 conserva la cola de clientes y purga registros obsoletos de movimientos', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'diana-v3-'));
+  const file = path.join(dir, 'app.db');
+  const viejo = new DatabaseSync(file);
+  const { schema } = load('src/offline/LocalStore.ts');
+  viejo.exec(schema);
+  const id = randomUUID(), movId = randomUUID(), operationId = randomUUID(), fecha = new Date().toISOString();
+  const cliente = { id, nombre: 'Pendiente anterior', created_at: fecha, updated_at: fecha, saldo_centavos: 0 };
+  viejo.prepare("INSERT INTO local_records(entity,id,data) VALUES('clientes',?,?)").run(id, JSON.stringify(cliente));
+  viejo.prepare("INSERT INTO local_records(entity,id,data) VALUES('movimientos',?,?)").run(movId, JSON.stringify({ id: movId, nombre: 'Obsoleto' }));
+  viejo.prepare("INSERT INTO sync_outbox(entity,record_id,operation_id,action,payload) VALUES('clientes',?,?,'create',?)")
+    .run(id, operationId, JSON.stringify(cliente));
+  viejo.close();
+  const app = local(file);
+  try {
+    assert.equal((await app.store.queue()).length, 1);
+    assert.equal((await app.store.queue())[0].operationId, operationId);
+    assert.equal(await app.store.getMeta('finanzas_primera_descarga'), null);
+    assert.equal((await app.clientes.getById(id)).nombre, cliente.nombre);
+  } finally { app.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Informes: ganancia (Argentina), impagos, deuda proveedor y listado de compras (RF3.1 bajo RF2)', async () => {
+  const { armarInformes, gananciaPorPeriodo } = load('src/utils/informes.ts');
+  const app = local();
+  try {
+    const input = await fixturePedido(app);
+    const proveedor = input.lineas[0].proveedor_id;
+    const cliente = input.pedido.cliente_id;
+    // 02:30 UTC del día 27 todavía es 26 en Buenos Aires.
+    const cubierto = await app.pedidos.create({ ...input, pedido: { cliente_id: cliente, fecha: '2026-11-27T02:30:00Z' } });
+    await registrarCobro(app, { cliente_id: cliente, pedidos: [cubierto.id], monto_centavos: 1000000 });
+    const parcial = await app.pedidos.create({ ...input, lineas: [{ ...input.lineas[0], cantidad: 1 }] });
+    const cancelado = await app.pedidos.create(input);
+    await app.pedidos.cancel(cancelado.id);
+    await registrarPagoProv(app, { proveedor_id: proveedor, monto_centavos: 400000 });
+
+    const informe = armarInformes(await app.store.finanzas());
+    assert.deepEqual(gananciaPorPeriodo(informe.vigentes, '2026-11-26', '2026-11-26'), { pedidos: 2, venta: 1500000, costo: 900000 });
+    assert.equal(gananciaPorPeriodo(informe.vigentes, '2026-11-27', '2026-11-27').pedidos, 0);
+    assert.throws(() => gananciaPorPeriodo(informe.vigentes, '2026-11-27', '2026-11-26'), /anterior/);
+    assert.throws(() => gananciaPorPeriodo(informe.vigentes, '2026-11-31', '2026-12-01'), /válida/);
+    assert.deepEqual(informe.impagos.map(({ pedido, pendiente }) => [pedido.id, pendiente]), [[parcial.id, 500000]]);
+    assert.deepEqual(informe.proveedores.map(({ id, deuda }) => [id, deuda]), [[proveedor, 500000]]);
+
+    // RF3.1 bajo RF2: listado de productos comprados con precio de costo, fecha y proveedor (sin cancelados)
+    assert.equal(informe.compras.length, 2);
+    assert.equal(informe.compras[0].producto, 'Mercadería');
+    assert.equal(informe.compras[0].precioUnitCostoCentavos, 300000);
+    assert.equal(informe.compras[0].proveedor, 'Distribuidora Notari');
+    assert.ok(informe.compras.every(c => c.pedidoId !== cancelado.id));
   } finally { app.close(); }
 });

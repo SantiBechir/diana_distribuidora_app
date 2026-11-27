@@ -3,7 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'rea
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import RootNavigator from './src/navigation/RootNavigator';
 import { startOfflineRuntime } from './src/offline/runtime';
-import { SyncStatus } from './src/components/SyncStatus';
+import { OfflineBanner } from './src/components/OfflineBanner';
 import { colors } from './src/theme/colors';
 
 export default function App() {
@@ -23,7 +23,7 @@ export default function App() {
   }, [attempt]);
 
   return <SafeAreaProvider>
-    {ready ? <View style={{ flex: 1 }}><SyncStatus /><RootNavigator /></View> : <View style={styles.loading}>
+    {ready ? <View style={{ flex: 1 }}><OfflineBanner /><RootNavigator /></View> : <View style={styles.loading}>
       {error ? <><Text accessibilityRole="alert" style={styles.error}>{error}</Text>
         <TouchableOpacity onPress={() => setAttempt(value => value + 1)}><Text style={styles.retry}>Reintentar apertura</Text></TouchableOpacity></>
         : <><ActivityIndicator color={colors.primary} /><Text style={styles.text}>Abriendo los datos del dispositivo…</Text></>}

@@ -2,6 +2,12 @@
 
 Implementación del 4 de noviembre de 2026. Responsable original del plan: Santi Gavino.
 
+## Cierre de la demo web · 26 de noviembre de 2026
+
+Se confirmó la migración en el Supabase de la demo. Desde Chrome se crearon y editaron un cliente, un producto y un proveedor sin acceso al servidor. Se cerró y reabrió la pestaña en el mismo origen y se recuperó la conexión. La cola quedó vacía y se comprobó en Supabase que cada catálogo conservó un registro con sus valores finales. Clientes muestra los últimos 10 por fecha de alta y la búsqueda por nombre o CUIL recorre todo el catálogo.
+
+Los resultados de pedidos y el recorrido para la presentación están en [Pedidos y ganancias](PEDIDOS_ALTA.md).
+
 ## Alcance implementado
 
 - Clientes, productos y proveedores usan repositorios locales sobre SQLite. Las pantallas y servicios conservan sus contratos.
@@ -41,7 +47,7 @@ Si aún no se aplicó la migración, se puede guardar localmente, pero los enví
 - Una edición envía solo los campos modificados. Editar el nombre no reemplaza un saldo más reciente del servidor. Si dos dispositivos modifican el mismo campo sin conexión, prevalece el último cambio que se sincroniza; no hay resolución interactiva de conflictos entre dispositivos.
 - Los errores definitivos no eliminan el cambio ni revierten silenciosamente la información local. Se muestran y pueden reintentarse o corregirse editando el registro. No se incluye un botón para descartar cambios pendientes.
 - Los registros eliminados del servidor desaparecen de la copia local si no tienen cambios pendientes. Si hay una edición pendiente de un registro eliminado, el servidor la rechaza y la cola informa el conflicto.
-- La misma arquitectura de registro local, cola y recibo se puede extender en fases 4/5. Pedidos y pagos todavía requieren conexión. El alta de pedidos espera a que se hayan sincronizado el cliente, los productos y proveedores referenciados, para evitar claves foráneas inexistentes.
+- La fase 4 extendió la cola a los pedidos completos. Antes de enviar cada pedido se sincronizan sus referencias. Los pagos corresponden a la fase 5.
 - Para esta fase, los detalles de cliente/proveedor cargan primero su información local y consultan pedidos/pagos por separado. Una consulta remota fallida no bloquea la edición del módulo local.
 - No hay ejecución de sincronización con la app cerrada. Los cambios se reanudan al abrirla o volver al primer plano.
 
@@ -81,7 +87,7 @@ npm run test:db
 
 También se completó la exportación web de Expo con el worker y WebAssembly de SQLite. En navegador, contra un servidor local aislado con datos ficticios y respuestas HTTP 503, se crearon y editaron clientes, se creó y archivó un producto y se creó un proveedor. Al cerrar y reabrir la pestaña se conservaron los registros y la cola. Al habilitar ese servidor se sincronizó un único registro por entidad con el nombre actualizado y el producto archivado, quedando cero pendientes y cero errores. Esta prueba no escribió en el Supabase del proyecto.
 
-Pendiente de validación externa: aplicar la nueva migración al Supabase real y ejecutar el recorrido en iOS/Expo Go o simulador. No se declara realizada esa prueba de dispositivo.
+La aceptación para la presentación se realizó en navegador y se documenta al inicio de esta entrega.
 
 ## Recorrido de aceptación en dispositivo
 

@@ -12,31 +12,23 @@ type Props = NativeStackScreenProps<RootStackParamList, 'EditProveedor'>;
 export default function EditProveedorScreen({ navigation, route }: Props) {
   const { proveedor } = route.params;
   const [nombre, setNombre] = useState(proveedor.nombre);
-  const [telefono, setTelefono] = useState(proveedor.telefono || '');
   const [direccion, setDireccion] = useState(proveedor.direccion || '');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const { exitAfterSave } = useFormGuard([nombre, telefono, direccion], saving);
-  const validation = proveedorService.validate({ nombre, telefono });
+  const { exitAfterSave } = useFormGuard([nombre, direccion], saving);
+  const validation = proveedorService.validate({ nombre });
   const errors = validation.errors;
 
   const onSave = async () => {
-    if (!nombre.trim()) {
-      return setSaveError('El nombre del proveedor es obligatorio.');
-    }
+    if (!validation.isValid) return;
 
     try {
       setSaving(true);
       setSaveError('');
-      await proveedorService.update(proveedor.id, {
-        nombre,
-        telefono,
-        direccion,
-      });
-
+      await proveedorService.update(proveedor.id, { nombre, direccion });
       exitAfterSave();
     } catch (error: any) {
-      setSaveError(error?.message || 'No se pudo actualizar el proveedor.');
+      setSaveError(error?.message || 'Error al guardar. Intente nuevamente.');
     } finally {
       setSaving(false);
     }
@@ -56,16 +48,6 @@ export default function EditProveedorScreen({ navigation, route }: Props) {
       />
       <FieldError message={errors.nombre} />
 
-      <Text style={styles.label}>Teléfono / Celular (opcional)</Text>
-      <TextInput
-        style={[styles.input, errors.telefono ? { borderColor: colors.danger } : null]}
-        placeholder="3442-456789"
-        value={telefono}
-        onChangeText={setTelefono}
-        keyboardType="phone-pad"
-      />
-      <FieldError message={errors.telefono} />
-
       <Text style={styles.label}>Dirección (opcional)</Text>
       <TextInput
         style={styles.input}
@@ -76,57 +58,38 @@ export default function EditProveedorScreen({ navigation, route }: Props) {
       />
 
       <FieldError message={saveError} />
-      <TouchableOpacity
-        disabled={saving || !validation.isValid}
-        onPress={onSave}
-        style={[styles.button, { opacity: saving || !validation.isValid ? 0.6 : 1 }]}
-        activeOpacity={0.8}
-      >
-        <Text style={styles.buttonText}>{saving ? 'Guardando...' : 'Guardar cambios'}</Text>
-      </TouchableOpacity>
+      <View style={styles.footer}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          disabled={saving}
+          onPress={() => navigation.goBack()}
+          style={[styles.cancelButton, { opacity: saving ? 0.6 : 1 }]}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.cancelText}>Cancelar</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          accessibilityRole="button"
+          disabled={saving || !validation.isValid}
+          onPress={onSave}
+          style={[styles.button, { opacity: saving || !validation.isValid ? 0.6 : 1 }]}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.buttonText}>{saving ? 'Guardando...' : 'Guardar cambios'}</Text>
+        </TouchableOpacity>
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bg,
-    padding: 16,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: colors.text,
-    marginBottom: 16,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.text,
-    marginBottom: 6,
-    marginTop: 12,
-  },
-  input: {
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    fontSize: 15,
-    color: colors.text,
-  },
-  button: {
-    marginTop: 28,
-    backgroundColor: colors.primary,
-    paddingVertical: 16,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  buttonText: {
-    color: colors.white,
-    fontWeight: '700',
-    fontSize: 16,
-  },
+  container: { flex: 1, backgroundColor: colors.bg, padding: 16 },
+  title: { fontSize: 24, fontWeight: '700', color: colors.text, marginBottom: 16 },
+  label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 6, marginTop: 12 },
+  input: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 12, fontSize: 15, color: colors.text },
+  footer: { flexDirection: 'row', gap: 10, marginTop: 28 },
+  cancelButton: { flex: 1, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, paddingVertical: 16, borderRadius: 12, alignItems: 'center' },
+  cancelText: { color: colors.text, fontWeight: '700', fontSize: 16 },
+  button: { flex: 1, backgroundColor: colors.primary, paddingVertical: 16, borderRadius: 12, alignItems: 'center' },
+  buttonText: { color: colors.white, fontWeight: '700', fontSize: 16 },
 });

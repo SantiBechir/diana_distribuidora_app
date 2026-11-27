@@ -2,7 +2,11 @@ import React from 'react';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { TouchableOpacity, Text, StyleSheet } from 'react-native';
+import InformesScreen from '../screens/InformesScreen';
 import HomeScreen from '../screens/HomeScreen';
+import { PagosScreen, CuentaPagosScreen, FormPagoScreen } from '../screens/PagosScreen';
+import type { TipoPago } from '../offline/Finanzas';
+import PedidosListScreen from '../screens/PedidosListScreen';
 import NewPedidoScreen from '../screens/NewPedidoScreen';
 import PedidoDetailScreen from '../screens/PedidoDetailScreen';
 import ClientsListScreen from '../screens/ClientsListScreen';
@@ -22,7 +26,12 @@ import { Cliente, Producto, Proveedor } from '../types/database.types';
 
 export type RootStackParamList = {
   Home: undefined;
-  NewPedido: undefined;
+  Informes: undefined;
+  Pagos: undefined;
+  CuentaPagos: { tipo: TipoPago; titular: string; nombre: string; cuil?: string | null };
+  FormPago: { tipo: TipoPago; titular: string; nombre: string; cuil?: string | null; pagoId?: string; pedidoId?: string };
+  PedidosList: { clienteId?: string } | undefined;
+  NewPedido: { id: string } | undefined;
   PedidoDetail: { id: string };
   ClientsList: undefined;
   ClientDetail: { cliente: Cliente };
@@ -65,13 +74,28 @@ export default function RootNavigator() {
           ),
         })}
       >
-        <Stack.Screen 
-          name="Home" 
-          component={HomeScreen} 
-          options={{ title: 'Diana Distribuidora', headerRight: () => null }} 
+        <Stack.Screen
+          name="Home"
+          component={HomeScreen}
+          options={{ title: 'Diana Distribuidora', headerRight: () => null }}
         />
 
-        <Stack.Screen name="NewPedido" component={NewPedidoScreen} options={{ title: 'Nuevo pedido' }} />
+        <Stack.Screen name="Informes" component={InformesScreen} options={{ title: 'Informes' }} />
+        <Stack.Screen name="Pagos" component={PagosScreen} options={{ title: 'Pagos' }} />
+        <Stack.Screen name="CuentaPagos" component={CuentaPagosScreen} options={({ route }) => ({ title: route.params.nombre })} />
+        <Stack.Screen
+          name="FormPago"
+          component={FormPagoScreen}
+          options={({ route }) => ({
+            title: route.params.pagoId
+              ? 'Modificar pago'
+              : route.params.tipo === 'cobro'
+                ? 'Cargar pago'
+                : 'Pagar a proveedor',
+          })}
+        />
+        <Stack.Screen name="PedidosList" component={PedidosListScreen} options={{ title: 'Pedidos' }} />
+        <Stack.Screen name="NewPedido" component={NewPedidoScreen} options={({ route }) => ({ title: route.params?.id ? 'Editar pedido' : 'Nuevo pedido' })} />
         <Stack.Screen name="PedidoDetail" component={PedidoDetailScreen} options={{ title: 'Pedido' }} />
 
         {/* Clientes */}

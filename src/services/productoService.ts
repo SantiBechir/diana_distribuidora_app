@@ -14,9 +14,6 @@ export class ProductoService {
     this.repo = repo;
   }
 
-  /**
-   * Valida los datos del producto.
-   */
   validate(data: Partial<ProductoInsert | ProductoUpdate>): {
     isValid: boolean;
     errors: ProductoValidationErrors;
@@ -49,47 +46,30 @@ export class ProductoService {
     };
   }
 
-  /**
-   * Determina si el precio de venta es inferior al de costo (margen negativo / advertencia de pérdida).
-   */
   isMargenNegativo(precioCostoCentavos: number, precioVentaCentavos: number): boolean {
     return precioVentaCentavos < precioCostoCentavos;
   }
 
-  /**
-   * Obtiene todos los productos (por defecto sólo activos).
-   */
   async getAll(includeArchived: boolean = false): Promise<Producto[]> {
     return this.repo.getAll(includeArchived);
   }
 
-  /**
-   * Obtiene un producto por su UUID.
-   */
   async getById(id: string): Promise<Producto | null> {
     if (!id) throw new Error('ID de producto no proporcionado.');
     return this.repo.getById(id);
   }
 
-  /**
-   * Busca productos por coincidencia parcial en nombre.
-   */
   async search(query: string, includeArchived: boolean = false): Promise<Producto[]> {
     return this.repo.search(query, includeArchived);
   }
 
-  /**
-   * Da de alta un nuevo producto.
-   */
   async create(data: ProductoInsert): Promise<Producto> {
     const { isValid, errors } = this.validate(data);
     if (!isValid) {
-      const firstError = Object.values(errors)[0];
-      throw new Error(firstError);
+      throw new Error(Object.values(errors)[0]);
     }
 
-    // Verificar si ya existe un producto con el mismo nombre exacto (case-insensitive)
-    const existentes = await this.repo.search(data.nombre.trim(), true);
+    const existentes = await this.repo.search(data.nombre.trim(), false);
     const duplicado = existentes.find(
       p => p.nombre.trim().toLowerCase() === data.nombre.trim().toLowerCase()
     );
@@ -101,27 +81,23 @@ export class ProductoService {
       ...data,
       nombre: data.nombre.trim(),
       descripcion: data.descripcion?.trim() || null,
-      unidad: data.unidad || 'Unidad',
+      unidad: data.unidad || 'Kg',
       precio_costo_centavos: Math.round(data.precio_costo_centavos ?? 0),
       precio_venta_centavos: Math.round(data.precio_venta_centavos ?? 0),
       activo: data.activo !== undefined ? data.activo : true,
     });
   }
 
-  /**
-   * Modifica un producto existente.
-   */
   async update(id: string, data: ProductoUpdate): Promise<Producto> {
     if (!id) throw new Error('ID de producto requerido para actualizar.');
 
     const { isValid, errors } = this.validate(data);
     if (!isValid) {
-      const firstError = Object.values(errors)[0];
-      throw new Error(firstError);
+      throw new Error(Object.values(errors)[0]);
     }
 
     if (data.nombre) {
-      const existentes = await this.repo.search(data.nombre.trim(), true);
+      const existentes = await this.repo.search(data.nombre.trim(), false);
       const duplicado = existentes.find(
         p => p.id !== id && p.nombre.trim().toLowerCase() === data.nombre!.trim().toLowerCase()
       );
@@ -145,19 +121,9 @@ export class ProductoService {
     });
   }
 
-  /**
-   * Da de baja / archiva un producto sin borrar el historial de pedidos.
-   */
-  async archive(id: string): Promise<void> {
-    if (!id) throw new Error('ID de producto requerido para archivar.');
+  /** Da de baja un producto sin borrar el historial de pedidos (RF3.4). */
+  async darDeBaja(id: string): Promise<void> {
+    if (!id) throw new Error('ID de producto requerido para dar de baja.');
     return this.repo.archive(id);
-  }
-
-  /**
-   * Restaura un producto archivado al estado activo.
-   */
-  async restore(id: string): Promise<void> {
-    if (!id) throw new Error('ID de producto requerido para restaurar.');
-    return this.repo.restore(id);
   }
 }
