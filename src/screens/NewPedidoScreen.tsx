@@ -10,6 +10,7 @@ import { confirmAction } from '../utils/confirmAction';
 import { Cliente, Producto, Proveedor, PedidoCompleto } from '../types/database.types';
 import { useFormGuard } from '../hooks/useFormGuard';
 import { SearchSelect } from '../components/SearchSelect';
+import { DateInput } from '../components/DateInput';
 import { Card } from '../components/Card';
 import { FieldError } from '../components/FieldError';
 import { centavosToPesos, formatCentavos, parseMoneyInput, pesosToCentavos } from '../utils/money';
@@ -226,7 +227,7 @@ function PedidoForm({ navigation, inicial }: { navigation: Props['navigation']; 
           options={clientes.map(cliente => ({ id: cliente.id, label: `${cliente.nombre}${cliente.cuil ? ` · ${cliente.cuil}` : ''}` }))}
         />
         <Text style={styles.label}>Fecha (AAAA-MM-DD)</Text>
-        <TextInput accessibilityLabel="Fecha del pedido" style={styles.input} value={fecha} onChangeText={setFecha} editable={!saving} placeholder="2026-11-27" />
+        <DateInput accessibilityLabel="Fecha del pedido" style={styles.input} value={fecha} onChangeText={setFecha} editable={!saving} placeholder="2026-11-27" />
 
         <Text style={styles.section}>{editKey === null ? 'Agregar producto' : 'Editar línea'}</Text>
         <Card>

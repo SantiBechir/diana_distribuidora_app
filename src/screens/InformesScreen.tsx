@@ -5,6 +5,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 import { Card } from '../components/Card';
 import { FieldError } from '../components/FieldError';
+import { DateInput } from '../components/DateInput';
 import { SearchBar } from '../components/SearchBar';
 import { useSyncState } from '../hooks/useSyncState';
 import { cargarInformes } from '../services/informeService';
@@ -70,24 +71,24 @@ export default function InformesScreen({ navigation }: Props) {
           <View style={styles.dates}>
             <View style={styles.date}>
               <Text style={styles.label}>Desde</Text>
-              <TextInput
+              <DateInput
                 accessibilityLabel="Desde"
                 placeholder="AAAA-MM-DD"
                 value={desde}
                 onChangeText={setDesde}
                 style={styles.input}
-                maxLength={10}
+                allowClear
               />
             </View>
             <View style={styles.date}>
               <Text style={styles.label}>Hasta</Text>
-              <TextInput
+              <DateInput
                 accessibilityLabel="Hasta"
                 placeholder="AAAA-MM-DD"
                 value={hasta}
                 onChangeText={setHasta}
                 style={styles.input}
-                maxLength={10}
+                allowClear
               />
             </View>
           </View>
@@ -111,7 +112,7 @@ export default function InformesScreen({ navigation }: Props) {
                 <Text style={styles.label}>{pedido.cliente.nombre} · {formatCentavos(pendiente)} pendientes</Text>
                 <Text style={styles.meta}>
                   {pedido.numero_pedido ? `#${pedido.numero_pedido} · ` : ''}
-                  {fechaInforme(pedido.fecha).split('-').reverse().join('/')} · {pedido.estado}
+                  {fechaInforme(pedido.fecha)} · {pedido.estado}
                 </Text>
               </Card>
             </TouchableOpacity>
@@ -162,7 +163,7 @@ export default function InformesScreen({ navigation }: Props) {
                   Costo unitario: {formatCentavos(c.precioUnitCostoCentavos)} · Subtotal: {formatCentavos(c.subtotalCostoCentavos)}
                 </Text>
                 <Text style={styles.meta}>
-                  Fecha: {fechaInforme(c.fecha).split('-').reverse().join('/')} · Proveedor: {c.proveedor}
+                  Fecha: {fechaInforme(c.fecha)} · Proveedor: {c.proveedor}
                 </Text>
               </Card>
             </TouchableOpacity>

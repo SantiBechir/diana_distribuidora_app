@@ -5,6 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { pedidoService } from '../services';
 import { PedidoCompleto } from '../types/database.types';
 import { formatCentavos } from '../utils/money';
+import { fechaLocal } from '../utils/pedido';
 import { colors } from '../theme/colors';
 import { Card } from '../components/Card';
 import { QuickAccessCard } from '../components/QuickAccessCard';
@@ -113,7 +114,7 @@ export default function HomeScreen({ navigation }: Props) {
                     <Text style={styles.clienteName}>{item.cliente?.nombre ?? 'Sin cliente'}</Text>
                     <Text style={styles.date}>
                       {item.numero_pedido ? `#${item.numero_pedido} · ` : ''}
-                      {new Date(item.fecha).toLocaleDateString('es-AR')}
+                      {fechaLocal(new Date(item.fecha))}
                     </Text>
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>

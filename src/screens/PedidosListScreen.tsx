@@ -5,8 +5,10 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 import type { Cliente, EstadoPedido, PedidoCompleto } from '../types/database.types';
 import { clienteService, fechaPedidoISO, matchesPedido, pedidoService, proveedoresDePedido } from '../services';
+import { fechaLocal } from '../utils/pedido';
 import { useSyncState } from '../hooks/useSyncState';
 import { SearchBar } from '../components/SearchBar';
+import { DateInput } from '../components/DateInput';
 import { SearchSelect } from '../components/SearchSelect';
 import { Card } from '../components/Card';
 import { FieldError } from '../components/FieldError';
@@ -146,12 +148,13 @@ export default function PedidosListScreen({ navigation, route }: Props) {
             ]).map(field => (
               <View key={field.label} style={styles.date}>
                 <Text style={styles.label}>{field.label}</Text>
-                <TextInput
+                <DateInput
                   accessibilityLabel={field.label}
                   placeholder="AAAA-MM-DD"
                   value={field.value}
                   onChangeText={field.set}
                   style={styles.input}
+                  allowClear
                 />
               </View>
             ))}
@@ -195,7 +198,7 @@ export default function PedidosListScreen({ navigation, route }: Props) {
               <View style={styles.cardBottom}>
                 <Text style={styles.meta}>
                   {item.numero_pedido ? `#${item.numero_pedido} · ` : ''}
-                  {new Date(item.fecha).toLocaleDateString('es-AR')}
+                  {fechaLocal(new Date(item.fecha))}
                 </Text>
                 <View style={styles.amountRow}>
                   <Text style={styles.amount}>{formatCentavos(item.total_centavos)}</Text>

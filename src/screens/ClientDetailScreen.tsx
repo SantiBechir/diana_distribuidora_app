@@ -9,6 +9,7 @@ import { Cliente, PedidoCompleto } from '../types/database.types';
 import { clienteService } from '../services';
 import { pedidoRepository } from '../repositories';
 import { formatCentavos } from '../utils/money';
+import { fechaLocal } from '../utils/pedido';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
 
@@ -122,7 +123,7 @@ export default function ClientDetailScreen({ route, navigation }: Props) {
                 <View style={styles.rowBetween}>
                   <Text style={styles.itemTitle}>
                     {item.numero_pedido ? `#${item.numero_pedido} · ` : ''}
-                    {new Date(item.fecha).toLocaleDateString('es-AR')}
+                    {fechaLocal(new Date(item.fecha))}
                   </Text>
                   <View style={[styles.pill, { backgroundColor: estadoColor + '20' }]}>
                     <Text style={[styles.pillText, { color: estadoColor }]}>{item.estado}</Text>

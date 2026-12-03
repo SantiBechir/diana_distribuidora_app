@@ -13,6 +13,7 @@ import { fechaLocal, fechaPedidoISO } from '../utils/pedido';
 import { formatCentavos as dinero, parseMoneyInput, pesosToCentavos } from '../utils/money';
 import { Card } from '../components/Card';
 import { FieldError } from '../components/FieldError';
+import { DateInput } from '../components/DateInput';
 import { colors } from '../theme/colors';
 import type { PedidoCompleto } from '../types/database.types';
 
@@ -167,7 +168,7 @@ export function CuentaPagosScreen({ route, navigation }: Props<'CuentaPagos'>) {
           >
             <Card style={s.card}>
               <Text style={s.title}>{dinero(c.monto_centavos)}</Text>
-              <Text style={s.text}>{new Date(c.fecha).toLocaleDateString('es-AR')} · Ver y modificar</Text>
+              <Text style={s.text}>{fechaLocal(new Date(c.fecha))} · Ver y modificar</Text>
             </Card>
           </TouchableOpacity>
         ))
@@ -179,7 +180,7 @@ export function CuentaPagosScreen({ route, navigation }: Props<'CuentaPagos'>) {
           >
             <Card style={s.card}>
               <Text style={s.title}>{dinero(p.monto_centavos)}</Text>
-              <Text style={s.text}>{new Date(p.fecha).toLocaleDateString('es-AR')} · Ver y modificar</Text>
+              <Text style={s.text}>{fechaLocal(new Date(p.fecha))} · Ver y modificar</Text>
             </Card>
           </TouchableOpacity>
         ))}
@@ -298,6 +299,15 @@ function Formulario({
       const importe = pesosToCentavos(parseMoneyInput(monto));
       const fechaIso = fechaPedidoISO(fecha);
       if (esCobro(tipo)) {
+        const fechaPagoStr = fechaLocal(new Date(fechaIso));
+        const pedidoPosterior = pedidosDisponibles.find(
+          p => seleccion.includes(p.id) && fechaPagoStr < fechaLocal(new Date(p.fecha))
+        );
+        if (pedidoPosterior) {
+          throw new Error(
+            `La fecha del pago (${fechaPagoStr}) no puede ser anterior a la fecha del pedido (${fechaLocal(new Date(pedidoPosterior.fecha))}).`
+          );
+        }
         const datos = fin.prepararCobro({
           id,
           cliente_id: titular,
@@ -409,7 +419,7 @@ function Formulario({
                     style={[s.tab, checked && s.activo]}
                   >
                     <Text style={s.tabText}>
-                      {checked ? '✓ ' : ''}{nombrePedido(p)} · {new Date(p.fecha).toLocaleDateString('es-AR')} · {dinero(disp)} pendiente
+                      {checked ? '✓ ' : ''}{nombrePedido(p)} · {fechaLocal(new Date(p.fecha))} · {dinero(disp)} pendiente
                     </Text>
                   </TouchableOpacity>
                 );
@@ -443,7 +453,7 @@ function Formulario({
           )}
 
           <Text style={s.label}>Fecha (AAAA-MM-DD)</Text>
-          <TextInput
+          <DateInput
             style={s.input}
             accessibilityLabel="Fecha del pago"
             value={fecha}
