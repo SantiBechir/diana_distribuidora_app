@@ -16,7 +16,8 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 // Enums del Dominio
 // ------------------------------------------------------------------------------
 export type TipoCliente = 'Regular' | 'Licitación';
-export type UnidadProducto = 'Kg' | 'Bolsa' | 'Unidad';
+export type UnidadProducto = 'Kg' | 'Bolsa' | 'Cajón' | 'Unidad';
+export const UNIDADES_PRODUCTO: readonly UnidadProducto[] = ['Kg', 'Bolsa', 'Cajón', 'Unidad'];
 export type EstadoPedido = 'Impago' | 'Pagado Parcialmente' | 'Pagado' | 'Cancelado';
 
 // ------------------------------------------------------------------------------

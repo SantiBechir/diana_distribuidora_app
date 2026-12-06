@@ -1,9 +1,10 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Animated, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
 import { pedidoService } from '../services';
+import { pagoService } from '../services/pagoService';
 import { useSyncState } from '../hooks/useSyncState';
 import { archivoBoleta, descargarBoleta } from '../utils/boleta';
 import { efectivo, pendiente } from '../offline/Finanzas';
@@ -21,8 +22,12 @@ export default function PedidoDetailScreen({ route, navigation }: Props) {
   const { revision } = useSyncState();
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [pedido, setPedido] = useState<PedidoCompleto | null>(null);
   const [mostrarPagos, setMostrarPagos] = useState(false);
+  const [confirmarSaldo, setConfirmarSaldo] = useState(false);
+  const [deudaCliente, setDeudaCliente] = useState<number | null>(null);
+  const [saldoError, setSaldoError] = useState('');
   const [rentabilidadAbierta, setRentabilidadAbierta] = useState(false);
   const rentabilidadAnim = useRef(new Animated.Value(0)).current;
 
@@ -51,13 +56,41 @@ export default function PedidoDetailScreen({ route, navigation }: Props) {
   }, [route.params.id, reload, revision]));
 
   const cancel = async () => {
-    if (!pedido || busy) return;
+    if (!pedido || busyRef.current) return;
     if (!await confirmAction('Cancelar pedido', 'El pedido quedará cancelado y podrás consultar su detalle.', 'Cancelar pedido')) return;
+    busyRef.current = true;
     setBusy(true);
     setActionError('');
     try { await pedidoService.cancel(pedido.id); }
     catch (err: any) { setActionError(err.message); }
-    finally { setBusy(false); }
+    finally { busyRef.current = false; setBusy(false); }
+  };
+
+  const abrirSaldarPedido = () => {
+    if (!pedido || busyRef.current) return;
+    setSaldoError('');
+    setActionError('');
+    setDeudaCliente(null);
+    setConfirmarSaldo(true);
+    pagoService.cuentas()
+      .then(fin => setDeudaCliente(fin.cliente(pedido.cliente_id).deuda))
+      .catch(() => undefined);
+  };
+
+  const confirmarSaldarPedido = async () => {
+    if (!pedido || busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setSaldoError('');
+    try {
+      await pagoService.saldarPedido(pedido.id);
+      setConfirmarSaldo(false);
+    } catch (err: any) {
+      setSaldoError(err?.message || 'No se pudo saldar el pedido.');
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
   };
 
   const descargarPDF = () => {
@@ -151,19 +184,31 @@ export default function PedidoDetailScreen({ route, navigation }: Props) {
 
           <View style={styles.actions}>
             {saldoPendiente > 0 && (
-              <TouchableOpacity
-                accessibilityRole="button"
-                style={styles.primaryBtn}
-                onPress={() => navigation.navigate('FormPago', {
-                  tipo: 'cobro',
-                  titular: pedido.cliente_id,
-                  nombre: pedido.cliente.nombre,
-                  cuil: pedido.cliente.cuil,
-                  pedidoId: pedido.id,
-                })}
-              >
-                <Text style={styles.primaryBtnText}>Registrar Pago</Text>
-              </TouchableOpacity>
+              <>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  disabled={busy}
+                  style={[styles.primaryBtn, busy && { opacity: 0.6 }]}
+                  onPress={abrirSaldarPedido}
+                >
+                  <Text style={styles.primaryBtnText}>Saldar pedido</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  disabled={busy}
+                  style={styles.secondaryBtn}
+                  onPress={() => navigation.navigate('FormPago', {
+                    tipo: 'cobro',
+                    titular: pedido.cliente_id,
+                    nombre: pedido.cliente.nombre,
+                    cuil: pedido.cliente.cuil,
+                    pedidoId: pedido.id,
+                  })}
+                >
+                  <Text style={styles.secondaryBtnText}>Registrar Pago</Text>
+                </TouchableOpacity>
+              </>
             )}
 
             {Platform.OS === 'web' && pedido.estado !== 'Cancelado' && (
@@ -301,6 +346,61 @@ export default function PedidoDetailScreen({ route, navigation }: Props) {
               <Text style={styles.subtotal}>Subtotal: {formatCentavos(linea.subtotal_venta_centavos)}</Text>
             </Card>
           ))}
+
+          <Modal
+            visible={confirmarSaldo}
+            transparent
+            animationType="fade"
+            onRequestClose={() => { if (!busy) setConfirmarSaldo(false); }}
+          >
+            <View style={styles.modalBackdrop}>
+              <View style={styles.modalCard}>
+                <Text style={styles.modalTitle}>¿Estás seguro de saldar el pedido?</Text>
+                <Text style={styles.modalRow}>
+                  Pedido: <Text style={styles.modalBold}>{pedido.numero_pedido ? `#${pedido.numero_pedido}` : pedido.id.slice(0, 8)}</Text>
+                </Text>
+                <Text style={styles.modalRow}>
+                  Cliente: <Text style={styles.modalBold}>{pedido.cliente.nombre}</Text>
+                </Text>
+                <Text style={styles.modalRow}>
+                  CUIL: <Text style={styles.modalBold}>{pedido.cliente.cuil || 'No informado'}</Text>
+                </Text>
+                {pagado > 0 && (
+                  <Text style={styles.modalMeta}>
+                    Total del pedido {formatCentavos(pedido.total_centavos)} · Ya abonado {formatCentavos(pagado)}
+                  </Text>
+                )}
+                <Text style={styles.modalAmount}>
+                  Monto a abonar: {formatCentavos(saldoPendiente)}
+                </Text>
+                <Text style={styles.modalMeta}>Fecha del pago: {fechaLocal(new Date())}</Text>
+                {deudaCliente !== null && (
+                  <Text style={styles.modalMeta}>
+                    Deuda restante del cliente: {formatCentavos(Math.max(0, deudaCliente - saldoPendiente))}
+                  </Text>
+                )}
+                <FieldError message={saldoError} />
+                <View style={styles.modalActions}>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    disabled={busy}
+                    style={[styles.modalSecondaryBtn, busy && { opacity: 0.6 }]}
+                    onPress={() => setConfirmarSaldo(false)}
+                  >
+                    <Text style={styles.modalSecondaryBtnText}>Cancelar</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    disabled={busy}
+                    style={[styles.modalPrimaryBtn, busy && { opacity: 0.6 }]}
+                    onPress={() => void confirmarSaldarPedido()}
+                  >
+                    <Text style={styles.modalPrimaryBtnText}>{busy ? 'Guardando…' : 'Confirmar pago'}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          </Modal>
         </>
       )}
     </ScrollView>
@@ -388,4 +488,44 @@ const styles = StyleSheet.create({
   pagoRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: colors.border },
   pagoMonto: { fontWeight: '700', color: colors.primaryDark },
   link: { color: colors.primary, paddingVertical: 10, fontWeight: '700' },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: colors.white,
+    borderRadius: 16,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  modalTitle: { fontSize: 18, fontWeight: '700', color: colors.text, marginBottom: 12 },
+  modalRow: { fontSize: 15, color: colors.subtext, marginVertical: 2 },
+  modalBold: { fontWeight: '700', color: colors.text },
+  modalAmount: { fontSize: 18, fontWeight: '700', color: colors.primaryDark, marginTop: 10, marginBottom: 4 },
+  modalMeta: { fontSize: 14, color: colors.subtext, marginVertical: 2 },
+  modalActions: { flexDirection: 'row', gap: 10, marginTop: 16 },
+  modalSecondaryBtn: {
+    flex: 1,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  modalSecondaryBtnText: { color: colors.text, fontWeight: '700' },
+  modalPrimaryBtn: {
+    flex: 1,
+    backgroundColor: colors.primary,
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  modalPrimaryBtnText: { color: colors.white, fontWeight: '700' },
 });

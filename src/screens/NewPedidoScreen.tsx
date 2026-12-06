@@ -1,6 +1,6 @@
 import { useSyncState } from '../hooks/useSyncState';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import React, { ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
@@ -78,6 +78,10 @@ function PedidoForm({ navigation, inicial }: { navigation: Props['navigation']; 
   const busy = useRef(false);
   const nextKey = useRef(lineas.length);
   const defaultProvId = useRef('');
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const formSectionRef = useRef<ComponentRef<typeof View>>(null);
+  const formSectionY = useRef(0);
+  const [scrollTrigger, setScrollTrigger] = useState(0);
   const { markSaved } = useFormGuard([clienteId, fecha, draft.producto_id, draft.cantidad, draft.costo, draft.venta, lineas], saving);
   const totales = totalesPedido(lineas.map(linea => linea.data));
   const productoSeleccionado = productos.find(producto => producto.id === draft.producto_id);
@@ -169,7 +173,47 @@ function PedidoForm({ navigation, inicial }: { navigation: Props['navigation']; 
     } catch (error: any) { setLineError(error.message); }
   };
 
+  useEffect(() => {
+    if (!scrollTrigger) return;
+    let cancelled = false;
+    const scrollToForm = () => {
+      if (cancelled) return;
+      if (Platform.OS === 'web') {
+        const el = formSectionRef.current as unknown as {
+          scrollIntoView?: (options: { behavior?: 'smooth' | 'auto'; block?: 'start' | 'nearest' }) => void;
+        } | null;
+        if (typeof el?.scrollIntoView === 'function') {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+      }
+      const scroll = scrollRef.current;
+      if (!scroll) return;
+      const go = (y: number) => {
+        if (!cancelled) {
+          scroll.scrollTo({ x: 0, y: Math.max(0, y - 12), animated: true });
+        }
+      };
+      const inner = scroll.getInnerViewRef?.();
+      if (formSectionRef.current && inner && typeof formSectionRef.current.measureLayout === 'function') {
+        formSectionRef.current.measureLayout(
+          inner,
+          (_x, y) => go(y),
+          () => go(formSectionY.current)
+        );
+      } else {
+        go(formSectionY.current);
+      }
+    };
+    const timer = setTimeout(scrollToForm, 100);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [scrollTrigger]);
+
   const editLine = (linea: LineaVista) => {
+    Keyboard.dismiss();
     setEditKey(linea.key);
     setLineError('');
     setDraft({
@@ -179,6 +223,7 @@ function PedidoForm({ navigation, inicial }: { navigation: Props['navigation']; 
       costo: centavosToPesos(linea.data.precio_unit_costo_centavos).toFixed(2),
       venta: centavosToPesos(linea.data.precio_unit_venta_centavos).toFixed(2),
     });
+    setScrollTrigger(n => n + 1);
   };
 
   const save = async () => {
@@ -202,7 +247,7 @@ function PedidoForm({ navigation, inicial }: { navigation: Props['navigation']; 
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={100}>
-      <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scrollRef} style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>{inicial ? 'Editar pedido' : 'Nuevo pedido'}</Text>
         {loading && <ActivityIndicator color={colors.primary} />}
         {!!catalogError && (
@@ -229,8 +274,9 @@ function PedidoForm({ navigation, inicial }: { navigation: Props['navigation']; 
         <Text style={styles.label}>Fecha (AAAA-MM-DD)</Text>
         <DateInput accessibilityLabel="Fecha del pedido" style={styles.input} value={fecha} onChangeText={setFecha} editable={!saving} placeholder="2026-11-27" />
 
-        <Text style={styles.section}>{editKey === null ? 'Agregar producto' : 'Editar línea'}</Text>
-        <Card>
+        <View ref={formSectionRef} collapsable={false} onLayout={e => { formSectionY.current = e.nativeEvent.layout.y; }}>
+          <Text style={styles.section}>{editKey === null ? 'Agregar producto' : 'Editar línea'}</Text>
+          <Card style={editKey !== null ? styles.editingCard : undefined}>
           <SearchSelect
             label="Producto"
             value={draft.producto_id}
@@ -269,7 +315,8 @@ function PedidoForm({ navigation, inicial }: { navigation: Props['navigation']; 
               <Text style={styles.link}>Descartar esta línea</Text>
             </TouchableOpacity>
           )}
-        </Card>
+          </Card>
+        </View>
 
         <Text style={styles.section}>Productos del pedido ({lineas.length})</Text>
         {!lineas.length && <Text style={styles.body}>Todavía no agregaste productos.</Text>}
@@ -285,7 +332,12 @@ function PedidoForm({ navigation, inicial }: { navigation: Props['navigation']; 
                 Ganancia de la línea: {formatCentavos(calc.ganancia)}
               </Text>
               <View style={styles.lineActions}>
-                <TouchableOpacity accessibilityRole="button" disabled={saving || !!draft.producto_id} onPress={() => editLine(linea)}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  disabled={saving || !!draft.producto_id}
+                  style={(saving || !!draft.producto_id) ? { opacity: 0.4 } : undefined}
+                  onPress={() => editLine(linea)}
+                >
                   <Text style={styles.link}>Editar línea</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -348,6 +400,7 @@ const styles = StyleSheet.create({
   link: { color: colors.primary, fontWeight: '700', paddingVertical: 10 },
   remove: { color: colors.danger, fontWeight: '700', paddingVertical: 10 },
   secondary: { marginTop: 16, alignItems: 'center', borderColor: colors.primary, borderWidth: 1, borderRadius: 10 },
+  editingCard: { borderColor: colors.primary, borderWidth: 1.5 },
   footer: { flexDirection: 'row', gap: 10, marginTop: 24 },
   cancelButton: { flex: 1, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 16, alignItems: 'center' },
   cancelText: { color: colors.text, fontWeight: '700', fontSize: 16 },

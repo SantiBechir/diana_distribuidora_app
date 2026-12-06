@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   NativeScrollEvent,
@@ -69,7 +69,7 @@ interface WheelColumnProps {
 }
 
 function WheelColumn({ items, selectedValue, onValueChange, accessibilityLabel }: WheelColumnProps) {
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const selectedIndex = Math.max(0, items.findIndex(item => item.value === selectedValue));
 
   useEffect(() => {

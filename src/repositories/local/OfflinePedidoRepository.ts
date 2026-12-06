@@ -26,7 +26,7 @@ export class OfflinePedidoRepository implements IPedidoRepository {
   getByDateRange(desde: Date, hasta: Date) { return this.getAll({ desde, hasta }); }
   getByEstado(estado: EstadoPedido) { return this.getAll({ estado }); }
   async getGananciaTotal(desde?: Date, hasta?: Date) {
-    return (await this.getAll({ desde, hasta })).filter(p => p.estado !== 'Cancelado')
+    return (await this.getAll({ desde, hasta })).filter(p => p.estado === 'Pagado')
       .reduce((total, p) => total + p.total_centavos - p.total_costo_centavos, 0);
   }
 

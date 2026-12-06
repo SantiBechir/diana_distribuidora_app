@@ -1,26 +1,65 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/RootNavigator';
+import type { EstadoPedido, PedidoCompleto } from '../types/database.types';
 import { Card } from '../components/Card';
 import { FieldError } from '../components/FieldError';
 import { DateInput } from '../components/DateInput';
 import { SearchBar } from '../components/SearchBar';
+import { SearchSelect } from '../components/SearchSelect';
 import { useSyncState } from '../hooks/useSyncState';
 import { cargarInformes } from '../services/informeService';
 import { colors } from '../theme/colors';
-import { fechaInforme, gananciaPorPeriodo } from '../utils/informes';
+import {
+  fechaInforme,
+  filtrarPedidosGanancia,
+  FiltroEstadoGanancia,
+  gananciaPorPeriodo,
+} from '../utils/informes';
 import { formatCentavos } from '../utils/money';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Informes'>;
 const secciones = ['Ganancia', 'Pedidos impagos', 'Deuda por proveedor', 'Compras'] as const;
 
+const estadoGananciaChips: { id: FiltroEstadoGanancia; label: string; color: string }[] = [
+  { id: 'Pagado', label: 'Pagados', color: colors.primary },
+  { id: 'Todos', label: 'Todos vigentes', color: colors.text },
+  { id: 'Pagado Parcialmente', label: 'Parciales', color: colors.warning },
+  { id: 'Impago', label: 'Impagos', color: colors.danger },
+];
+
+const descripcionFiltroEstado: Record<FiltroEstadoGanancia, string> = {
+  Pagado: 'Solo se tienen en cuenta pedidos pagados.',
+  Todos: 'Incluye todos los pedidos vigentes (pagados, parciales e impagos).',
+  'Pagado Parcialmente': 'Solo se tienen en cuenta pedidos pagados parcialmente.',
+  Impago: 'Solo se tienen en cuenta pedidos impagos.',
+};
+
+const vacioPorEstado: Record<FiltroEstadoGanancia, string> = {
+  Pagado: 'No hay pedidos pagados para los filtros seleccionados.',
+  Todos: 'No hay pedidos vigentes para los filtros seleccionados.',
+  'Pagado Parcialmente': 'No hay pedidos pagados parcialmente para los filtros seleccionados.',
+  Impago: 'No hay pedidos impagos para los filtros seleccionados.',
+};
+
+function colorEstado(estado: EstadoPedido) {
+  if (estado === 'Pagado') return colors.primary;
+  if (estado === 'Impago') return colors.danger;
+  if (estado === 'Pagado Parcialmente') return colors.warning;
+  return colors.subtext;
+}
+
 export default function InformesScreen({ navigation }: Props) {
   const { revision } = useSyncState();
   const [seccion, setSeccion] = useState<typeof secciones[number]>('Ganancia');
-  const [hasta, setHasta] = useState(() => fechaInforme(new Date()));
-  const [desde, setDesde] = useState(() => hasta.slice(0, 8) + '01');
+  const [hoyDefault] = useState(() => fechaInforme(new Date()));
+  const inicioMesDefault = hoyDefault.slice(0, 8) + '01';
+  const [hasta, setHasta] = useState(hoyDefault);
+  const [desde, setDesde] = useState(inicioMesDefault);
+  const [estadoGanancia, setEstadoGanancia] = useState<FiltroEstadoGanancia>('Pagado');
+  const [clienteGanancia, setClienteGanancia] = useState('');
   const [filtroCompra, setFiltroCompra] = useState('');
   const [informes, setInformes] = useState<Awaited<ReturnType<typeof cargarInformes>>>();
   const [error, setError] = useState('');
@@ -47,6 +86,19 @@ export default function InformesScreen({ navigation }: Props) {
     );
   }, [informes, filtroCompra]);
 
+  const hayFiltrosPersonalizados =
+    estadoGanancia !== 'Pagado' ||
+    clienteGanancia !== '' ||
+    desde !== inicioMesDefault ||
+    hasta !== hoyDefault;
+
+  const restablecerFiltrosGanancia = () => {
+    setEstadoGanancia('Pagado');
+    setClienteGanancia('');
+    setDesde(inicioMesDefault);
+    setHasta(hoyDefault);
+  };
+
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.tabs}>
@@ -68,6 +120,39 @@ export default function InformesScreen({ navigation }: Props) {
 
       {informes && seccion === 'Ganancia' && (
         <>
+          <Text style={styles.filterLabel}>Estado de pedidos</Text>
+          <View style={styles.chips}>
+            {estadoGananciaChips.map(chip => {
+              const active = estadoGanancia === chip.id;
+              return (
+                <TouchableOpacity
+                  key={chip.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => setEstadoGanancia(chip.id)}
+                  style={[
+                    styles.chip,
+                    active && { borderColor: chip.color, backgroundColor: chip.color + '18' },
+                  ]}
+                >
+                  <Text style={[styles.chipText, { color: active ? chip.color : colors.subtext }]}>
+                    {chip.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <SearchSelect
+            label="Cliente"
+            value={clienteGanancia}
+            onChange={setClienteGanancia}
+            options={[
+              { id: '', label: 'Todos los clientes' },
+              ...informes.clientes.map(c => ({ id: c.id, label: c.nombre })),
+            ]}
+          />
+
           <View style={styles.dates}>
             <View style={styles.date}>
               <Text style={styles.label}>Desde</Text>
@@ -92,7 +177,21 @@ export default function InformesScreen({ navigation }: Props) {
               />
             </View>
           </View>
-          <Ganancia pedidos={informes.vigentes} desde={desde} hasta={hasta} />
+
+          {hayFiltrosPersonalizados && (
+            <TouchableOpacity accessibilityRole="button" onPress={restablecerFiltrosGanancia}>
+              <Text style={styles.resetLink}>Restablecer filtros</Text>
+            </TouchableOpacity>
+          )}
+
+          <Ganancia
+            pedidos={informes.vigentes}
+            desde={desde}
+            hasta={hasta}
+            estado={estadoGanancia}
+            clienteId={clienteGanancia}
+            onOpenPedido={id => navigation.navigate('PedidoDetail', { id })}
+          />
         </>
       )}
 
@@ -175,16 +274,77 @@ export default function InformesScreen({ navigation }: Props) {
   );
 }
 
-function Ganancia({ pedidos, desde, hasta }: { pedidos: Awaited<ReturnType<typeof cargarInformes>>['vigentes']; desde: string; hasta: string }) {
+function Ganancia({
+  pedidos,
+  desde,
+  hasta,
+  estado,
+  clienteId,
+  onOpenPedido,
+}: {
+  pedidos: PedidoCompleto[];
+  desde: string;
+  hasta: string;
+  estado: FiltroEstadoGanancia;
+  clienteId: string;
+  onOpenPedido: (id: string) => void;
+}) {
   try {
-    const totales = gananciaPorPeriodo(pedidos, desde, hasta);
-    if (!totales.pedidos) return <Text style={styles.meta}>No hay pedidos vigentes en este período.</Text>;
+    const filtros = { estado, clienteId: clienteId || undefined };
+    const filtrados = filtrarPedidosGanancia(pedidos, desde, hasta, filtros);
+    const totales = gananciaPorPeriodo(pedidos, desde, hasta, filtros);
+    const gananciaNeta = totales.venta - totales.costo;
+
+    if (!totales.pedidos) {
+      return (
+        <View style={styles.emptyBlock}>
+          <Text style={styles.meta}>{descripcionFiltroEstado[estado]}</Text>
+          <Text style={styles.meta}>{vacioPorEstado[estado]}</Text>
+        </View>
+      );
+    }
+
     return (
-      <Card>
-        <Text style={styles.total}>Ganancia bruta: {formatCentavos(totales.venta - totales.costo)}</Text>
-        <Text style={styles.meta}>Venta {formatCentavos(totales.venta)} · Costo {formatCentavos(totales.costo)}</Text>
-        <Text style={styles.meta}>Pedidos del período: {totales.pedidos}</Text>
-      </Card>
+      <>
+        <Card>
+          <Text style={[styles.total, { color: gananciaNeta < 0 ? colors.danger : colors.primaryDark }]}>
+            Ganancia bruta: {formatCentavos(gananciaNeta)}
+          </Text>
+          <Text style={styles.meta}>Venta {formatCentavos(totales.venta)} · Costo {formatCentavos(totales.costo)}</Text>
+          <Text style={styles.meta}>Pedidos incluidos: {totales.pedidos}</Text>
+          <Text style={styles.hint}>{descripcionFiltroEstado[estado]}</Text>
+        </Card>
+
+        {filtrados.map(pedido => {
+          const gananciaPedido = pedido.total_centavos - pedido.total_costo_centavos;
+          const badgeColor = colorEstado(pedido.estado);
+          return (
+            <TouchableOpacity
+              key={pedido.id}
+              accessibilityRole="button"
+              onPress={() => onOpenPedido(pedido.id)}
+            >
+              <Card>
+                <View style={styles.rowBetween}>
+                  <Text style={[styles.label, { flex: 1 }]} numberOfLines={1}>
+                    {pedido.cliente.nombre}
+                  </Text>
+                  <View style={[styles.badge, { backgroundColor: badgeColor + '20' }]}>
+                    <Text style={[styles.badgeText, { color: badgeColor }]}>{pedido.estado}</Text>
+                  </View>
+                </View>
+                <Text style={styles.meta}>
+                  {pedido.numero_pedido ? `#${pedido.numero_pedido} · ` : ''}
+                  {fechaInforme(pedido.fecha)}
+                </Text>
+                <Text style={[styles.meta, { color: gananciaPedido < 0 ? colors.danger : colors.primaryDark, fontWeight: '600' }]}>
+                  Ganancia: {formatCentavos(gananciaPedido)} · Venta {formatCentavos(pedido.total_centavos)} · Costo {formatCentavos(pedido.total_costo_centavos)}
+                </Text>
+              </Card>
+            </TouchableOpacity>
+          );
+        })}
+      </>
     );
   } catch (err) {
     return <FieldError message={err instanceof Error ? err.message : 'Fechas inválidas.'} />;
@@ -197,10 +357,20 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   tab: { padding: 12, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   activa: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
+  filterLabel: { color: colors.text, fontWeight: '600', marginBottom: -4 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  chipText: { fontSize: 13, fontWeight: '600' },
   dates: { flexDirection: 'row', gap: 12 },
   date: { flex: 1, gap: 6 },
   label: { color: colors.text, fontWeight: '700' },
   input: { backgroundColor: colors.white, color: colors.text, borderColor: colors.border, borderWidth: 1, borderRadius: 10, padding: 12 },
+  resetLink: { color: colors.primary, fontWeight: '700', paddingVertical: 4 },
   total: { color: colors.primaryDark, fontSize: 20, fontWeight: '700', marginBottom: 4 },
   meta: { color: colors.subtext, marginTop: 4, lineHeight: 20 },
+  hint: { color: colors.subtext, fontSize: 12, marginTop: 6 },
+  emptyBlock: { gap: 2 },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
+  badgeText: { fontSize: 12, fontWeight: '700' },
 });

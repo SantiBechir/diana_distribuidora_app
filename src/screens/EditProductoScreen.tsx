@@ -8,6 +8,7 @@ import { colors } from '../theme/colors';
 import { centavosToPesos, pesosToCentavos, parseMoneyInput } from '../utils/money';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
+import { UNIDADES_PRODUCTO, UnidadProducto } from '../types/database.types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'EditProducto'>;
 
@@ -15,7 +16,7 @@ export default function EditProductoScreen({ navigation, route }: Props) {
   const { producto } = route.params;
   const [nombre, setNombre] = useState(producto.nombre);
   const [descripcion, setDescripcion] = useState(producto.descripcion || '');
-  const [unidad, setUnidad] = useState<'Kg' | 'Bolsa' | 'Unidad'>(producto.unidad);
+  const [unidad, setUnidad] = useState<UnidadProducto>(producto.unidad);
   const [precioCosto, setPrecioCosto] = useState(centavosToPesos(producto.precio_costo_centavos).toString());
   const [precioVenta, setPrecioVenta] = useState(centavosToPesos(producto.precio_venta_centavos).toString());
   const [saving, setSaving] = useState(false);
@@ -64,8 +65,11 @@ export default function EditProductoScreen({ navigation, route }: Props) {
     await executeSave(costoCentavos, ventaCentavos);
   };
 
-  const renderUnidadOption = (val: 'Kg' | 'Bolsa' | 'Unidad') => (
+  const renderUnidadOption = (val: UnidadProducto) => (
     <TouchableOpacity
+      key={val}
+      accessibilityRole="button"
+      accessibilityState={{ selected: unidad === val }}
       onPress={() => setUnidad(val)}
       style={[
         styles.pill,
@@ -76,7 +80,7 @@ export default function EditProductoScreen({ navigation, route }: Props) {
         },
       ]}
     >
-      <Text style={[styles.pillText, { color: unidad === val ? colors.primaryDark : colors.subtext }]}>
+      <Text numberOfLines={1} style={[styles.pillText, { color: unidad === val ? colors.primaryDark : colors.subtext }]}>
         {val}
       </Text>
     </TouchableOpacity>
@@ -108,9 +112,7 @@ export default function EditProductoScreen({ navigation, route }: Props) {
 
       <Text style={styles.label}>Unidad de medida</Text>
       <View style={styles.row}>
-        {renderUnidadOption('Kg')}
-        {renderUnidadOption('Bolsa')}
-        {renderUnidadOption('Unidad')}
+        {UNIDADES_PRODUCTO.map(renderUnidadOption)}
       </View>
 
       <Text style={styles.label}>Precio Costo ($) *</Text>
@@ -164,9 +166,9 @@ const styles = StyleSheet.create({
   label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 6, marginTop: 12 },
   input: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 12, fontSize: 15, color: colors.text },
   textArea: { minHeight: 60, textAlignVertical: 'top' },
-  row: { flexDirection: 'row', gap: 10, marginTop: 6 },
-  pill: { flex: 1, borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
-  pillText: { fontWeight: '600', fontSize: 15 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
+  pill: { flex: 1, minWidth: 72, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 6, alignItems: 'center' },
+  pillText: { fontWeight: '600', fontSize: 14 },
   footer: { flexDirection: 'row', gap: 10, marginTop: 32 },
   cancelButton: { flex: 1, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, paddingVertical: 16, borderRadius: 12, alignItems: 'center' },
   cancelText: { color: colors.text, fontWeight: '700', fontSize: 16 },

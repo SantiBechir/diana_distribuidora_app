@@ -84,7 +84,8 @@ test('Alta, edición, búsqueda y baja de producto funcionan sin servidor y sobr
   try {
     const cliente = await app.clientes.create({ nombre: 'Cliente offline', cuil: '20-33444555-9', notas: 'Entrega mañana' });
     await app.clientes.update(cliente.id, { nombre: 'Cliente editado', telefono: '3442-456789' });
-    const producto = await app.productos.create({ nombre: 'Papas', precio_costo_centavos: 101, precio_venta_centavos: 203 });
+    const producto = await app.productos.create({ nombre: 'Papas', unidad: 'Cajón', precio_costo_centavos: 101, precio_venta_centavos: 203 });
+    assert.equal((await app.productos.getById(producto.id)).unidad, 'Cajón');
     await app.productos.archive(producto.id);
     const proveedor = await app.proveedores.create({ nombre: 'Proveedor', direccion: 'Ruta 14' });
     await app.proveedores.update(proveedor.id, { direccion: 'Ruta 14 Km 120' });
@@ -279,7 +280,8 @@ test('Pedido completo sobrevive al cierre, conserva UUID, aplica filtros y calcu
     const restored = await app.pedidos.getById(p.id);
     assert.equal(restored.total_costo_centavos, 900000);
     assert.equal(restored.total_centavos, 1500000);
-    assert.equal(await app.pedidos.getGananciaTotal(), 600000);
+    assert.equal(restored.total_centavos - restored.total_costo_centavos, 600000);
+    assert.equal(await app.pedidos.getGananciaTotal(), 0); // Impago no suma ganancia
     assert.equal(restored.pedido_lineas[0].id, linea.id);
     assert.equal((await app.store.queue()).find(q => q.entity === 'pedidos').operationId, op.operationId);
     const filtros = { clienteId: input.pedido.cliente_id, estado: 'Impago', desde: new Date(p.fecha), hasta: new Date(p.fecha) };
@@ -506,34 +508,180 @@ test('Migrar SQLite v1 a v3 conserva la cola de clientes y purga registros obsol
   } finally { app.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('Informes: ganancia (Argentina), impagos, deuda proveedor y listado de compras (RF3.1 bajo RF2)', async () => {
-  const { armarInformes, gananciaPorPeriodo } = load('src/utils/informes.ts');
+test('Informes: ganancia solo pagados por defecto, filtros por estado/cliente, impagos, deuda proveedor y compras', async () => {
+  const { armarInformes, filtrarPedidosGanancia, gananciaPorPeriodo } = load('src/utils/informes.ts');
   const app = local();
   try {
     const input = await fixturePedido(app);
     const proveedor = input.lineas[0].proveedor_id;
     const cliente = input.pedido.cliente_id;
+    const otroCliente = await app.clientes.create({ nombre: 'Almacén Sur' });
     // 02:30 UTC del día 27 todavía es 26 en Buenos Aires.
     const cubierto = await app.pedidos.create({ ...input, pedido: { cliente_id: cliente, fecha: '2026-11-27T02:30:00Z' } });
     await registrarCobro(app, { cliente_id: cliente, pedidos: [cubierto.id], monto_centavos: 1000000 });
-    const parcial = await app.pedidos.create({ ...input, lineas: [{ ...input.lineas[0], cantidad: 1 }] });
+    const impago = await app.pedidos.create({ ...input, lineas: [{ ...input.lineas[0], cantidad: 1 }] });
+    const parcial = await app.pedidos.create({
+      ...input,
+      pedido: { cliente_id: otroCliente.id, fecha: '2026-11-26T15:00:00Z' },
+      lineas: [{ ...input.lineas[0], cantidad: 1 }],
+    });
+    await registrarCobro(app, { cliente_id: otroCliente.id, pedidos: [parcial.id], monto_centavos: 200000 });
     const cancelado = await app.pedidos.create(input);
     await app.pedidos.cancel(cancelado.id);
     await registrarPagoProv(app, { proveedor_id: proveedor, monto_centavos: 400000 });
 
     const informe = armarInformes(await app.store.finanzas());
-    assert.deepEqual(gananciaPorPeriodo(informe.vigentes, '2026-11-26', '2026-11-26'), { pedidos: 2, venta: 1500000, costo: 900000 });
+    // Por defecto solo cuenta pedidos Pagados (ignora impagos, parciales y cancelados)
+    assert.deepEqual(gananciaPorPeriodo(informe.vigentes, '2026-11-26', '2026-11-26'), { pedidos: 1, venta: 1000000, costo: 600000 });
+    assert.equal(await app.pedidos.getGananciaTotal(), 400000);
+    // Filtros por estado y por cliente
+    assert.deepEqual(gananciaPorPeriodo(informe.vigentes, '2026-11-26', '2026-11-26', { estado: 'Todos' }), { pedidos: 3, venta: 2000000, costo: 1200000 });
+    assert.deepEqual(gananciaPorPeriodo(informe.vigentes, '2026-11-26', '2026-11-26', { estado: 'Impago' }), { pedidos: 1, venta: 500000, costo: 300000 });
+    assert.deepEqual(gananciaPorPeriodo(informe.vigentes, '2026-11-26', '2026-11-26', { estado: 'Pagado Parcialmente' }), { pedidos: 1, venta: 500000, costo: 300000 });
+    assert.deepEqual(gananciaPorPeriodo(informe.vigentes, '2026-11-26', '2026-11-26', { estado: 'Todos', clienteId: otroCliente.id }), { pedidos: 1, venta: 500000, costo: 300000 });
+    assert.deepEqual(gananciaPorPeriodo(informe.vigentes, '2026-11-26', '2026-11-26', { estado: 'Pagado', clienteId: otroCliente.id }), { pedidos: 0, venta: 0, costo: 0 });
+    // Fechas abiertas (allowClear) funcionan sin error
+    assert.equal(filtrarPedidosGanancia(informe.vigentes, '', '', { estado: 'Pagado' }).length, 1);
     assert.equal(gananciaPorPeriodo(informe.vigentes, '2026-11-27', '2026-11-27').pedidos, 0);
     assert.throws(() => gananciaPorPeriodo(informe.vigentes, '2026-11-27', '2026-11-26'), /anterior/);
     assert.throws(() => gananciaPorPeriodo(informe.vigentes, '2026-11-31', '2026-12-01'), /válida/);
-    assert.deepEqual(informe.impagos.map(({ pedido, pendiente }) => [pedido.id, pendiente]), [[parcial.id, 500000]]);
-    assert.deepEqual(informe.proveedores.map(({ id, deuda }) => [id, deuda]), [[proveedor, 500000]]);
+    assert.deepEqual(informe.clientes.map(c => c.nombre), ['Almacén Sur', 'Cliente']);
+    assert.deepEqual(
+      informe.impagos.map(({ pedido, pendiente }) => [pedido.id, pendiente]).sort((a, b) => a[0].localeCompare(b[0])),
+      [[impago.id, 500000], [parcial.id, 300000]].sort((a, b) => a[0].localeCompare(b[0]))
+    );
+    assert.deepEqual(informe.proveedores.map(({ id, deuda }) => [id, deuda]), [[proveedor, 800000]]);
 
     // RF3.1 bajo RF2: listado de productos comprados con precio de costo, fecha y proveedor (sin cancelados)
-    assert.equal(informe.compras.length, 2);
+    assert.equal(informe.compras.length, 3);
     assert.equal(informe.compras[0].producto, 'Mercadería');
     assert.equal(informe.compras[0].precioUnitCostoCentavos, 300000);
     assert.equal(informe.compras[0].proveedor, 'Distribuidora Notari');
     assert.ok(informe.compras.every(c => c.pedidoId !== cancelado.id));
+  } finally { app.close(); }
+});
+
+test('Saldar pedido abona el total pendiente (impago o parcial) y rechaza pedidos saldados o cancelados', async () => {
+  const app = local();
+  try {
+    const input = await fixturePedido(app);
+    const cliente = input.pedido.cliente_id;
+    const impago = await app.pedidos.create(input); // 1.000.000
+    const parcial = await app.pedidos.create(input); // 1.000.000
+    const cancelado = await app.pedidos.create(input);
+    await app.pedidos.cancel(cancelado.id);
+
+    // Saldar pedido impago abona el total
+    let fin = await app.store.finanzas();
+    const cobroTotal = fin.prepararSaldoPedido(impago.id, randomUUID(), '2026-11-26T15:00:00Z');
+    assert.equal(cobroTotal.monto_centavos, 1000000);
+    assert.deepEqual(cobroTotal.reparto, { [impago.id]: 1000000 });
+    await app.store.write('pagos_clientes', cobroTotal.id, { nombre: 'Cobro de cliente', ...cobroTotal }, true);
+    assert.equal((await app.pedidos.getById(impago.id)).estado, 'Pagado');
+
+    // Pedido ya saldado no se puede volver a saldar
+    fin = await app.store.finanzas();
+    assert.throws(() => fin.prepararSaldoPedido(impago.id, randomUUID(), '2026-11-26T15:00:00Z'), /ya está saldado/);
+    assert.throws(() => fin.prepararSaldoPedido(cancelado.id, randomUUID(), '2026-11-26T15:00:00Z'), /cancelado/);
+
+    // Saldar pedido parcialmente pagado abona exactamente el saldo pendiente
+    await registrarCobro(app, { cliente_id: cliente, pedidos: [parcial.id], monto_centavos: 350000 });
+    assert.equal((await app.pedidos.getById(parcial.id)).estado, 'Pagado Parcialmente');
+    fin = await app.store.finanzas();
+    const cobroSaldo = fin.prepararSaldoPedido(parcial.id, randomUUID(), '2026-11-26T15:00:00Z');
+    assert.equal(cobroSaldo.monto_centavos, 650000);
+    await app.store.write('pagos_clientes', cobroSaldo.id, { nombre: 'Cobro de cliente', ...cobroSaldo }, true);
+    assert.equal((await app.pedidos.getById(parcial.id)).estado, 'Pagado');
+    assert.equal((await app.store.finanzas()).cliente(cliente).deuda, 0);
+  } finally { app.close(); }
+});
+
+test('No permite modificar la fecha de un pago existente (cobro de cliente ni pago a proveedor)', async () => {
+  const app = local();
+  try {
+    const input = await fixturePedido(app);
+    const cliente = input.pedido.cliente_id;
+    const proveedor = input.lineas[0].proveedor_id;
+    const pedido = await app.pedidos.create(input);
+
+    const cobro = await registrarCobro(app, {
+      cliente_id: cliente,
+      pedidos: [pedido.id],
+      monto_centavos: 400000,
+      fecha: '2026-11-26T15:00:00Z',
+    });
+    // Modificar monto conservando fecha original funciona
+    await registrarCobro(app, {
+      id: cobro.id,
+      cliente_id: cliente,
+      pedidos: [pedido.id],
+      monto_centavos: 500000,
+      fecha: '2026-11-26T15:00:00.000Z',
+    }, false);
+    // Modificar fecha se rechaza
+    await assert.rejects(
+      () => registrarCobro(app, {
+        id: cobro.id,
+        cliente_id: cliente,
+        pedidos: [pedido.id],
+        monto_centavos: 500000,
+        fecha: '2026-11-27T15:00:00Z',
+      }, false),
+      /modificar la fecha/
+    );
+
+    const pagoProv = await registrarPagoProv(app, {
+      proveedor_id: proveedor,
+      monto_centavos: 200000,
+      fecha: '2026-11-26T15:00:00Z',
+    });
+    await assert.rejects(
+      () => registrarPagoProv(app, {
+        id: pagoProv.id,
+        proveedor_id: proveedor,
+        monto_centavos: 250000,
+        fecha: '2026-11-28T15:00:00Z',
+      }, false),
+      /modificar la fecha/
+    );
+  } finally { app.close(); }
+});
+
+test('Errores técnicos de sincronización (Failed to fetch, AbortError) se traducen a mensajes claros en español', async () => {
+  const { formatearErrorSincronizacion, mensajeErrorSincronizacion } = load('src/utils/syncError.ts');
+
+  for (const raw of ['Failed to fetch', 'TypeError: Failed to fetch', 'TypeError: Network request failed', 'TypeError: Load failed']) {
+    const info = formatearErrorSincronizacion(raw);
+    assert.equal(info.esConexion, true);
+    assert.equal(info.titulo, 'Sin conexión con el servidor');
+    assert.doesNotMatch(info.detalle, /fetch/i);
+    // Idempotente al re-formatear el mensaje ya traducido
+    const repetido = formatearErrorSincronizacion(mensajeErrorSincronizacion(raw));
+    assert.equal(repetido.esConexion, true);
+    assert.equal(repetido.titulo, info.titulo);
+  }
+
+  const timeout = formatearErrorSincronizacion('AbortError: signal is aborted without reason');
+  assert.equal(timeout.esConexion, true);
+  assert.equal(timeout.titulo, 'La conexión tardó demasiado');
+
+  const negocio = formatearErrorSincronizacion('El pedido ya tiene cobros');
+  assert.equal(negocio.esConexion, false);
+  assert.equal(negocio.detalle, 'El pedido ya tiene cobros');
+
+  // SyncEngine nunca expone "Failed to fetch" en el snapshot
+  const app = local();
+  try {
+    await app.clientes.create({ nombre: 'Prueba red' });
+    const engine = new SyncEngine(app.store, {
+      async apply() { throw new TypeError('Failed to fetch'); },
+      async list() { throw new TypeError('Failed to fetch'); },
+    });
+    await engine.initialize();
+    engine.setOnline(true);
+    await engine.sync();
+    assert.ok(engine.getSnapshot().error);
+    assert.doesNotMatch(engine.getSnapshot().error, /failed to fetch/i);
+    assert.match(engine.getSnapshot().error, /Sin conexión con el servidor/);
   } finally { app.close(); }
 });

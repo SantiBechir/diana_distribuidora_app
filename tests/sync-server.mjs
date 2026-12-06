@@ -77,6 +77,10 @@ try {
   await rejects(() => apply(2, 'clientes', 101, 'update', { nombre: 'Contenido distinto' }), /otro contenido/);
 
   await apply(3, 'productos', 102, 'create', { nombre: 'Papa', unidad: 'Bolsa', precio_costo_centavos: 101, precio_venta_centavos: 203 });
+  await apply(3001, 'productos', 105, 'create', { nombre: 'Tomate', unidad: 'Cajón', precio_costo_centavos: 500, precio_venta_centavos: 800 });
+  assert.equal(await scalar('SELECT unidad FROM productos WHERE id=$1', [uuid(105)]), 'Cajón');
+  await rejects(() => apply(3002, 'productos', 106, 'create', { nombre: 'Inválido', unidad: 'Pallet' }), /check constraint/);
+  checks++;
   await apply(4, 'proveedores', 103, 'create', { nombre: 'Proveedor', direccion: 'Ruta 14', saldo_centavos: 0 });
   await rejects(() => apply(40, 'proveedores', 103, 'update', { telefono: '3442-456789' }), /campos no permitidos/);
   await apply(5, 'productos', 102, 'update', { activo: false });

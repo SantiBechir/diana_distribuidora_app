@@ -13,7 +13,6 @@ import { fechaLocal, fechaPedidoISO } from '../utils/pedido';
 import { formatCentavos as dinero, parseMoneyInput, pesosToCentavos } from '../utils/money';
 import { Card } from '../components/Card';
 import { FieldError } from '../components/FieldError';
-import { DateInput } from '../components/DateInput';
 import { colors } from '../theme/colors';
 import type { PedidoCompleto } from '../types/database.types';
 
@@ -243,7 +242,8 @@ function Formulario({
   const [id] = useState(() => cobroOriginal?.id ?? provOriginal?.id ?? pagoService.nuevoId());
   const montoOriginal = cobroOriginal?.monto_centavos ?? provOriginal?.monto_centavos ?? 0;
   const [monto, setMonto] = useState(esEdicion ? String(montoOriginal / 100) : '');
-  const [fecha, setFecha] = useState(fechaLocal(new Date(cobroOriginal?.fecha ?? provOriginal?.fecha ?? Date.now())));
+  const fechaOriginalIso = cobroOriginal?.fecha ?? provOriginal?.fecha;
+  const [fecha] = useState(() => fechaLocal(new Date(fechaOriginalIso ?? Date.now())));
   const [seleccion, setSeleccion] = useState<string[]>(
     cobroOriginal?.pedidos ?? (params.pedidoId ? [params.pedidoId] : [])
   );
@@ -252,7 +252,7 @@ function Formulario({
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
-  const { exitAfterSave } = useFormGuard([monto, fecha, seleccion], saving);
+  const { exitAfterSave } = useFormGuard([monto, seleccion], saving);
 
   const pedidosDisponibles = useMemo(
     () =>
@@ -297,17 +297,8 @@ function Formulario({
   const revisar = () => {
     try {
       const importe = pesosToCentavos(parseMoneyInput(monto));
-      const fechaIso = fechaPedidoISO(fecha);
+      const fechaIso = fechaOriginalIso ?? fechaPedidoISO(fecha);
       if (esCobro(tipo)) {
-        const fechaPagoStr = fechaLocal(new Date(fechaIso));
-        const pedidoPosterior = pedidosDisponibles.find(
-          p => seleccion.includes(p.id) && fechaPagoStr < fechaLocal(new Date(p.fecha))
-        );
-        if (pedidoPosterior) {
-          throw new Error(
-            `La fecha del pago (${fechaPagoStr}) no puede ser anterior a la fecha del pedido (${fechaLocal(new Date(pedidoPosterior.fecha))}).`
-          );
-        }
         const datos = fin.prepararCobro({
           id,
           cliente_id: titular,
@@ -429,7 +420,28 @@ function Formulario({
             <Text style={s.text}>Deuda disponible: {dinero(maximoDisponible)}</Text>
           )}
 
-          <Text style={s.label}>Importe ($)</Text>
+          <View style={s.importeHeader}>
+            <Text style={[s.label, { marginTop: 0 }]}>Importe ($)</Text>
+            {maximoDisponible > 0 && (
+              <TouchableOpacity
+                accessibilityRole="button"
+                style={s.quickSettleBtn}
+                onPress={() => {
+                  const pesos = maximoDisponible / 100;
+                  setMonto(maximoDisponible % 100 === 0 ? String(pesos) : pesos.toFixed(2));
+                  setError('');
+                }}
+              >
+                <Text style={s.quickSettleText}>
+                  {esCobro(tipo)
+                    ? seleccion.length === 1
+                      ? `Saldar pedido (${dinero(maximoDisponible)})`
+                      : `Saldar seleccionados (${dinero(maximoDisponible)})`
+                    : `Saldar deuda (${dinero(maximoDisponible)})`}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
           <TextInput
             style={[s.input, excedeMaximo && { borderColor: colors.danger }]}
             accessibilityLabel="Importe del pago"
@@ -452,13 +464,15 @@ function Formulario({
             />
           )}
 
-          <Text style={s.label}>Fecha (AAAA-MM-DD)</Text>
-          <DateInput
-            style={s.input}
-            accessibilityLabel="Fecha del pago"
-            value={fecha}
-            onChangeText={setFecha}
-          />
+          <Text style={s.label}>Fecha del pago</Text>
+          <View
+            accessible
+            accessibilityLabel={`Fecha del pago: ${fecha}, no modificable`}
+            style={[s.input, s.readonlyInput]}
+          >
+            <Text style={s.readonlyText}>{fecha}</Text>
+            <Text style={s.readonlyBadge}>No modificable</Text>
+          </View>
 
           <View style={s.footer}>
             <View style={{ flex: 1 }}>
@@ -495,4 +509,40 @@ const s = StyleSheet.create({
   text: { color: colors.subtext, marginVertical: 4 },
   label: { fontWeight: '600', color: colors.text, marginTop: 8 },
   highlight: { fontWeight: '700', color: colors.text },
+  importeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 8,
+  },
+  quickSettleBtn: {
+    backgroundColor: colors.primaryLight,
+    borderColor: colors.primary,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  quickSettleText: {
+    color: colors.primaryDark,
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  readonlyInput: {
+    backgroundColor: colors.bg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  readonlyText: {
+    color: colors.subtext,
+    fontWeight: '600',
+  },
+  readonlyBadge: {
+    color: colors.subtext,
+    fontSize: 12,
+    fontWeight: '600',
+  },
 });

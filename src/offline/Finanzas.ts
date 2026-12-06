@@ -54,7 +54,7 @@ export class Finanzas {
   private proveedorIds: Set<string>;
 
   constructor(
-    clientes: Row[],
+    readonly clientes: Row[],
     readonly proveedores: Row[],
     pedidos: PedidoCompleto[],
     pagosClientes: Row[] = [],
@@ -165,6 +165,9 @@ export class Finanzas {
     if (anterior && anterior.cliente_id !== input.cliente_id) {
       throw new Error('No se puede cambiar el cliente de un pago existente.');
     }
+    if (anterior && Date.parse(input.fecha) !== Date.parse(anterior.fecha)) {
+      throw new Error('No se puede modificar la fecha de un pago existente.');
+    }
     const pedidosUnicos = [...new Set(input.pedidos)];
     const seleccion = this.pedidos
       .filter(p => p.cliente_id === input.cliente_id && p.estado !== 'Cancelado' && pedidosUnicos.includes(p.id))
@@ -210,6 +213,9 @@ export class Finanzas {
     if (anterior && anterior.proveedor_id !== input.proveedor_id) {
       throw new Error('No se puede cambiar el proveedor de un pago existente.');
     }
+    if (anterior && Date.parse(input.fecha) !== Date.parse(anterior.fecha)) {
+      throw new Error('No se puede modificar la fecha de un pago existente.');
+    }
     const disponible = this.proveedor(input.proveedor_id).deuda + (anterior?.monto_centavos ?? 0);
     if (input.monto_centavos > disponible) {
       throw new Error('El importe supera la deuda disponible del proveedor.');
@@ -220,5 +226,26 @@ export class Finanzas {
       fecha: input.fecha,
       monto_centavos: input.monto_centavos,
     };
+  }
+
+  prepararSaldoPedido(pedidoId: string, cobroId: string, fecha: string): Omit<CobroCliente, 'created_at'> {
+    const pedido = this.pedidos.find(p => p.id === pedidoId);
+    if (!pedido) {
+      throw new Error('No se encontró el pedido.');
+    }
+    if (pedido.estado === 'Cancelado') {
+      throw new Error('No se puede saldar un pedido cancelado.');
+    }
+    const saldo = pendiente(pedido);
+    if (saldo <= 0) {
+      throw new Error('Este pedido ya está saldado.');
+    }
+    return this.prepararCobro({
+      id: cobroId,
+      cliente_id: pedido.cliente_id,
+      fecha,
+      monto_centavos: saldo,
+      pedidos: [pedido.id],
+    });
   }
 }

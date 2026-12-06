@@ -1,5 +1,6 @@
 import { LocalStore } from './LocalStore';
 import { Change, RemoteGateway, entities } from './types';
+import { esErrorDeConexion, mensajeErrorSincronizacion } from '../utils/syncError';
 
 export interface SyncSnapshot {
   ready: boolean;
@@ -52,7 +53,13 @@ export class SyncEngine {
     if (!this.state.ready || !this.state.online) return Promise.resolve();
     if (this.running) { this.rerun = true; return this.running; }
     this.publish({ syncing: true, error: null });
-    this.running = this.run().catch(error => { this.publish({ error: error.message || 'No se pudo sincronizar.' }); })
+    this.running = this.run().catch(error => {
+      const raw = error instanceof Error ? error.message : '';
+      const message = raw
+        ? (esErrorDeConexion(raw) ? mensajeErrorSincronizacion(raw) : raw)
+        : 'No se pudo sincronizar.';
+      this.publish({ error: message });
+    })
       .finally(async () => {
         try { await this.refreshQueue(); } catch (error: any) { this.publish({ error: error.message }); }
         this.running = undefined;
@@ -119,7 +126,10 @@ export class SyncEngine {
           cuentas.forEach(id => bloqueadas.add(id));
           const failure = error as { message?: string; retryable?: boolean };
           const permanent = failure.retryable === false;
-          const message = failure.message || 'No se pudo enviar el cambio.';
+          const raw = failure.message || '';
+          const message = raw
+            ? (esErrorDeConexion(raw) ? mensajeErrorSincronizacion(raw) : raw)
+            : 'No se pudo enviar el cambio.';
           await this.store.fail(change, message, permanent, this.clock() + Math.min(60000, 1000 * 2 ** Math.min(change.attempts, 6)));
           this.publish({ error: message });
           if (!permanent) { serverAvailable = false; break; }

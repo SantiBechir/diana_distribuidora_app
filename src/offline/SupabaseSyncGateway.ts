@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabase';
 import { orderRow, hydrateOrder } from './orderRecord';
 import { Json, PedidoCompleto } from '../types/database.types';
 import { Change, Entity, RemoteGateway, Row } from './types';
+import { esErrorDeConexion, mensajeErrorSincronizacion } from '../utils/syncError';
 
 export class SyncRemoteError extends Error {
   constructor(message: string, readonly retryable: boolean) { super(message); }
@@ -11,16 +12,28 @@ function remoteError(error: { message: string; code?: string }, status: number) 
   if (error.code === 'PGRST202') {
     return new SyncRemoteError('Falta aplicar la migración más reciente en Supabase.', false);
   }
-  return new SyncRemoteError(
-    error.message,
-    status === 0 || status === 408 || status === 429 || status >= 500 || (!error.code && status < 400)
-  );
+  const retryable = status === 0 || status === 408 || status === 429 || status >= 500 || (!error.code && status < 400);
+  const message = retryable && (status === 0 || esErrorDeConexion(error.message))
+    ? mensajeErrorSincronizacion(error.message)
+    : error.message;
+  return new SyncRemoteError(message, retryable);
 }
 
 async function timed<T>(request: (signal: AbortSignal) => PromiseLike<T>): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
-  try { return await request(controller.signal); } finally { clearTimeout(timer); }
+  try {
+    return await request(controller.signal);
+  } catch (err: unknown) {
+    if (err instanceof SyncRemoteError) throw err;
+    const raw = err instanceof Error ? err.message : String(err ?? '');
+    if (controller.signal.aborted || esErrorDeConexion(raw)) {
+      throw new SyncRemoteError(mensajeErrorSincronizacion(controller.signal.aborted ? 'AbortError' : raw), true);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export class SupabaseSyncGateway implements RemoteGateway {
