@@ -10,9 +10,10 @@ import { useSyncState } from '../hooks/useSyncState';
 import { useFormGuard } from '../hooks/useFormGuard';
 import { matchesCliente } from '../utils/clientSearch';
 import { fechaLocal, fechaPedidoISO } from '../utils/pedido';
-import { formatCentavos as dinero, parseMoneyInput, pesosToCentavos } from '../utils/money';
+import { formatCentavos as dinero, pesosToCentavos } from '../utils/money';
 import { Card } from '../components/Card';
 import { FieldError } from '../components/FieldError';
+import { InputMonto } from '../components/InputMonto';
 import { colors } from '../theme/colors';
 import type { PedidoCompleto } from '../types/database.types';
 
@@ -241,7 +242,7 @@ function Formulario({
   const esEdicion = Boolean(cobroOriginal || provOriginal);
   const [id] = useState(() => cobroOriginal?.id ?? provOriginal?.id ?? pagoService.nuevoId());
   const montoOriginal = cobroOriginal?.monto_centavos ?? provOriginal?.monto_centavos ?? 0;
-  const [monto, setMonto] = useState(esEdicion ? String(montoOriginal / 100) : '');
+  const [monto, setMonto] = useState<number | null>(esEdicion ? montoOriginal / 100 : null);
   const fechaOriginalIso = cobroOriginal?.fecha ?? provOriginal?.fecha;
   const [fecha] = useState(() => fechaLocal(new Date(fechaOriginalIso ?? Date.now())));
   const [seleccion, setSeleccion] = useState<string[]>(
@@ -285,18 +286,18 @@ function Formulario({
 
   // Cálculo en vivo de "Deuda Restante:" (CU4 paso 5)
   const importeCentavosVivo = useMemo(() => {
-    const num = parseMoneyInput(monto);
-    if (!Number.isFinite(num) || num <= 0) return 0;
-    try { return pesosToCentavos(num); } catch { return 0; }
+    if (monto == null || !Number.isFinite(monto) || monto <= 0) return 0;
+    try { return pesosToCentavos(monto); } catch { return 0; }
   }, [monto]);
 
   const deudaBaseTotal = esCobro(tipo) ? deudaCliente + montoOriginal : deudaProveedor + montoOriginal;
   const deudaRestanteViva = Math.max(0, deudaBaseTotal - importeCentavosVivo);
   const excedeMaximo = importeCentavosVivo > maximoDisponible;
+  const montoInvalido = importeCentavosVivo <= 0 || excedeMaximo;
 
   const revisar = () => {
     try {
-      const importe = pesosToCentavos(parseMoneyInput(monto));
+      const importe = pesosToCentavos(monto ?? 0);
       const fechaIso = fechaOriginalIso ?? fechaPedidoISO(fecha);
       if (esCobro(tipo)) {
         const datos = fin.prepararCobro({
@@ -427,8 +428,7 @@ function Formulario({
                 accessibilityRole="button"
                 style={s.quickSettleBtn}
                 onPress={() => {
-                  const pesos = maximoDisponible / 100;
-                  setMonto(maximoDisponible % 100 === 0 ? String(pesos) : pesos.toFixed(2));
+                  setMonto(maximoDisponible / 100);
                   setError('');
                 }}
               >
@@ -442,27 +442,17 @@ function Formulario({
               </TouchableOpacity>
             )}
           </View>
-          <TextInput
-            style={[s.input, excedeMaximo && { borderColor: colors.danger }]}
+          <InputMonto
             accessibilityLabel="Importe del pago"
             placeholder="0,00"
-            keyboardType="decimal-pad"
             value={monto}
-            onChangeText={v => { setMonto(v); setError(''); }}
+            maximoCentavos={maximoDisponible}
+            onChangeValue={v => { setMonto(v); setError(''); }}
           />
 
-          <Text style={[s.total, excedeMaximo && { color: colors.danger }]}>
+          <Text style={s.total}>
             Deuda Restante: {dinero(deudaRestanteViva)}
           </Text>
-          {excedeMaximo && (
-            <FieldError
-              message={
-                esCobro(tipo)
-                  ? `El importe supera el pendiente de los pedidos seleccionados (${dinero(maximoDisponible)}).`
-                  : `El importe supera la deuda disponible (${dinero(maximoDisponible)}).`
-              }
-            />
-          )}
 
           <Text style={s.label}>Fecha del pago</Text>
           <View
@@ -479,7 +469,7 @@ function Formulario({
               <Boton texto="Cancelar" secondary onPress={() => navigation.goBack()} />
             </View>
             <View style={{ flex: 1 }}>
-              <Boton texto={esEdicion ? 'Guardar Cambios' : 'Guardar Pago'} onPress={revisar} />
+              <Boton texto={esEdicion ? 'Guardar Cambios' : 'Guardar Pago'} onPress={revisar} disabled={montoInvalido} />
             </View>
           </View>
         </>
