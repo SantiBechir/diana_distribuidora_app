@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -7,7 +7,6 @@ import type { EstadoPedido, PedidoCompleto } from '../types/database.types';
 import { Card } from '../components/Card';
 import { FieldError } from '../components/FieldError';
 import { DateInput } from '../components/DateInput';
-import { SearchBar } from '../components/SearchBar';
 import { SearchSelect } from '../components/SearchSelect';
 import { useSyncState } from '../hooks/useSyncState';
 import { cargarInformes } from '../services/informeService';
@@ -21,7 +20,7 @@ import {
 import { formatCentavos } from '../utils/money';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Informes'>;
-const secciones = ['Ganancia', 'Pedidos impagos', 'Deuda por proveedor', 'Compras'] as const;
+const secciones = ['Ganancia', 'Pedidos impagos', 'Deuda por proveedor'] as const;
 
 const estadoGananciaChips: { id: FiltroEstadoGanancia; label: string; color: string }[] = [
   { id: 'Pagado', label: 'Pagados', color: colors.primary },
@@ -60,10 +59,6 @@ export default function InformesScreen({ navigation }: Props) {
   const [desde, setDesde] = useState(inicioMesDefault);
   const [estadoGanancia, setEstadoGanancia] = useState<FiltroEstadoGanancia>('Pagado');
   const [clienteGanancia, setClienteGanancia] = useState('');
-  const [filtroCompra, setFiltroCompra] = useState('');
-  const [desdeCompra, setDesdeCompra] = useState(inicioMesDefault);
-  const [hastaCompra, setHastaCompra] = useState(hoyDefault);
-  const [limiteCompras, setLimiteCompras] = useState(20);
   const [informes, setInformes] = useState<Awaited<ReturnType<typeof cargarInformes>>>();
   const [error, setError] = useState('');
 
@@ -76,22 +71,6 @@ export default function InformesScreen({ navigation }: Props) {
     });
     return () => { activo = false; };
   }, [revision]));
-
-  const comprasFiltradas = useMemo(() => {
-    if (!informes) return [];
-    const q = filtroCompra.trim().toLocaleLowerCase('es-AR');
-    return informes.compras.filter(c => {
-      const f = fechaInforme(c.fecha);
-      if (desdeCompra && f < desdeCompra) return false;
-      if (hastaCompra && f > hastaCompra) return false;
-      if (!q) return true;
-      return (
-        c.producto.toLocaleLowerCase('es-AR').includes(q) ||
-        c.proveedor.toLocaleLowerCase('es-AR').includes(q) ||
-        f.includes(q)
-      );
-    });
-  }, [informes, filtroCompra, desdeCompra, hastaCompra]);
 
   const hayFiltrosPersonalizados =
     estadoGanancia !== 'Pagado' ||
@@ -247,75 +226,6 @@ export default function InformesScreen({ navigation }: Props) {
           {!informes.proveedores.length && <Text style={styles.meta}>No hay deuda con proveedores.</Text>}
         </>
       )}
-
-      {informes && seccion === 'Compras' && (
-        <>
-          <Text style={styles.meta}>Listado de productos comprados con precio de costo, fecha y proveedor.</Text>
-          <SearchBar
-            value={filtroCompra}
-            onChangeText={v => { setFiltroCompra(v); setLimiteCompras(20); }}
-            placeholder="Buscar por producto o proveedor..."
-          />
-          <View style={styles.dates}>
-            <View style={styles.date}>
-              <Text style={styles.label}>Desde</Text>
-              <DateInput
-                accessibilityLabel="Desde compras"
-                placeholder="AAAA-MM-DD"
-                value={desdeCompra}
-                onChangeText={v => { setDesdeCompra(v); setLimiteCompras(20); }}
-                style={styles.input}
-                allowClear
-              />
-            </View>
-            <View style={styles.date}>
-              <Text style={styles.label}>Hasta</Text>
-              <DateInput
-                accessibilityLabel="Hasta compras"
-                placeholder="AAAA-MM-DD"
-                value={hastaCompra}
-                onChangeText={v => { setHastaCompra(v); setLimiteCompras(20); }}
-                style={styles.input}
-                allowClear
-              />
-            </View>
-          </View>
-          <Text style={styles.total}>
-            Costo total ({comprasFiltradas.length}): {formatCentavos(comprasFiltradas.reduce((sum, c) => sum + c.subtotalCostoCentavos, 0))}
-          </Text>
-          {comprasFiltradas.slice(0, limiteCompras).map(c => (
-            <TouchableOpacity
-              key={c.id}
-              accessibilityRole="button"
-              onPress={() => navigation.navigate('PedidoDetail', { id: c.pedidoId })}
-            >
-              <Card>
-                <Text style={styles.label}>
-                  {c.producto} · {c.cantidad} {c.unidad}
-                </Text>
-                <Text style={styles.meta}>
-                  Costo unitario: {formatCentavos(c.precioUnitCostoCentavos)} · Subtotal: {formatCentavos(c.subtotalCostoCentavos)}
-                </Text>
-                <Text style={styles.meta}>
-                  Fecha: {fechaInforme(c.fecha)} · Proveedor: {c.proveedor}
-                </Text>
-              </Card>
-            </TouchableOpacity>
-          ))}
-          {comprasFiltradas.length > limiteCompras && (
-            <TouchableOpacity
-              accessibilityRole="button"
-              style={styles.verMasBtn}
-              onPress={() => setLimiteCompras(l => l + 20)}
-            >
-              <Text style={styles.verMasText}>
-                Ver más ({comprasFiltradas.length - limiteCompras} restantes)
-              </Text>
-            </TouchableOpacity>
-          )}
-          {!comprasFiltradas.length && <Text style={styles.meta}>No se encontraron compras registradas.</Text>}
-        </>
-      )}
     </ScrollView>
   );
 }
@@ -419,14 +329,4 @@ const styles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
   badgeText: { fontSize: 12, fontWeight: '700' },
-  verMasBtn: {
-    marginTop: 4,
-    paddingVertical: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-    alignItems: 'center',
-  },
-  verMasText: { fontSize: 14, fontWeight: '600', color: colors.primary },
 });

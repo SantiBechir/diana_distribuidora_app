@@ -19,20 +19,6 @@ export interface FiltrosGanancia {
   clienteId?: string;
 }
 
-export interface CompraProducto {
-  id: string;
-  pedidoId: string;
-  numeroPedido?: number;
-  fecha: string;
-  producto: string;
-  unidad: string;
-  cantidad: number;
-  precioUnitCostoCentavos: number;
-  subtotalCostoCentavos: number;
-  proveedorId: string;
-  proveedor: string;
-}
-
 export function armarInformes(finanzas: Finanzas) {
   const vigentes = finanzas.pedidos.filter(pedido => pedido.estado !== 'Cancelado').sort(masReciente);
   const impagos = vigentes.map(pedido => ({ pedido, pendiente: pendiente(pedido) })).filter(fila => fila.pendiente > 0);
@@ -43,25 +29,7 @@ export function armarInformes(finanzas: Finanzas) {
   const clientes = finanzas.clientes
     .map(cliente => ({ id: cliente.id, nombre: cliente.nombre }))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es-AR'));
-  const compras: CompraProducto[] = [];
-  for (const pedido of vigentes) {
-    for (const linea of pedido.pedido_lineas) {
-      compras.push({
-        id: linea.id,
-        pedidoId: pedido.id,
-        numeroPedido: pedido.numero_pedido,
-        fecha: pedido.fecha,
-        producto: linea.producto.nombre,
-        unidad: linea.producto.unidad,
-        cantidad: linea.cantidad,
-        precioUnitCostoCentavos: linea.precio_unit_costo_centavos,
-        subtotalCostoCentavos: linea.subtotal_costo_centavos,
-        proveedorId: linea.proveedor_id,
-        proveedor: linea.proveedor?.nombre ?? 'Sin proveedor',
-      });
-    }
-  }
-  return { vigentes, impagos, proveedores, compras, clientes };
+  return { vigentes, impagos, proveedores, clientes };
 }
 
 export function filtrarPedidosGanancia(

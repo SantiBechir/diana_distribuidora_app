@@ -42,7 +42,7 @@ export default function ClientsListScreen({ navigation }: Props) {
     }, [fetchClients, revision])
   );
 
-  // Últimos 10 registrados sin búsqueda; busca en todo el catálogo por nombre o CUIL (CU1)
+  // Sin búsqueda muestra todos ordenados por más recientes; busca por nombre o CUIL (CU1)
   const filtered = useMemo(() => clientesVisibles(clients, q), [clients, q]);
 
   const onRefresh = async () => {

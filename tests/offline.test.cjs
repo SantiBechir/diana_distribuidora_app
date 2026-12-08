@@ -242,12 +242,12 @@ test('Las ediciones envían solo sus campos modificados', async () => {
   } finally { app.close(); }
 });
 
-test('Clientes recientes limita la vista inicial y busca en todo el catálogo', () => {
+test('Clientes muestra todos ordenados por más recientes y busca por nombre o CUIL', () => {
   const clientes = Array.from({ length: 12 }, (_, i) => ({
     id: String(i), nombre: 'Almacén ' + i,
     cuil: i === 0 ? '20-33444555-9' : null, created_at: new Date(2026, 0, i + 1).toISOString(),
   }));
-  assert.deepEqual(clientesVisibles(clientes, '').map(c => c.id), ['11', '10', '9', '8', '7', '6', '5', '4', '3', '2']);
+  assert.deepEqual(clientesVisibles(clientes, '').map(c => c.id), ['11', '10', '9', '8', '7', '6', '5', '4', '3', '2', '1', '0']);
   assert.deepEqual(clientesVisibles(clientes, '20334445559').map(c => c.id), ['0']);
   assert.equal(clientesVisibles(clientes, 'almacén').length, 12);
 });
@@ -508,7 +508,7 @@ test('Migrar SQLite v1 a v3 conserva la cola de clientes y purga registros obsol
   } finally { app.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('Informes: ganancia solo pagados por defecto, filtros por estado/cliente, impagos, deuda proveedor y compras', async () => {
+test('Informes: ganancia solo pagados por defecto, filtros por estado/cliente, impagos y deuda proveedor', async () => {
   const { armarInformes, filtrarPedidosGanancia, gananciaPorPeriodo } = load('src/utils/informes.ts');
   const app = local();
   try {
@@ -551,13 +551,6 @@ test('Informes: ganancia solo pagados por defecto, filtros por estado/cliente, i
       [[impago.id, 500000], [parcial.id, 300000]].sort((a, b) => a[0].localeCompare(b[0]))
     );
     assert.deepEqual(informe.proveedores.map(({ id, deuda }) => [id, deuda]), [[proveedor, 800000]]);
-
-    // RF3.1 bajo RF2: listado de productos comprados con precio de costo, fecha y proveedor (sin cancelados)
-    assert.equal(informe.compras.length, 3);
-    assert.equal(informe.compras[0].producto, 'Mercadería');
-    assert.equal(informe.compras[0].precioUnitCostoCentavos, 300000);
-    assert.equal(informe.compras[0].proveedor, 'Distribuidora Notari');
-    assert.ok(informe.compras.every(c => c.pedidoId !== cancelado.id));
   } finally { app.close(); }
 });
 

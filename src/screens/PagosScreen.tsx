@@ -125,7 +125,7 @@ export function CuentaPagosScreen({ route, navigation }: Props<'CuentaPagos'>) {
 
   const cliente = fin.cliente(titular);
   const proveedor = fin.proveedor(titular);
-  const cobros = esCobro(tipo) ? fin.cobrosDeCliente(titular).slice(0, 5) : [];
+  const cobros = esCobro(tipo) ? fin.cobrosDeCliente(titular) : [];
   const pagosProv = esCobro(tipo) ? [] : fin.pagosDeProveedor(titular);
   const puedeCargar = esCobro(tipo)
     ? fin.pedidos.some(p => p.cliente_id === titular && pendiente(p) > 0)
@@ -157,7 +157,7 @@ export function CuentaPagosScreen({ route, navigation }: Props<'CuentaPagos'>) {
         onPress={() => navigation.navigate('FormPago', route.params)}
       />
 
-      <Text style={s.title}>{esCobro(tipo) ? 'Últimos 5 pagos' : 'Pagos registrados'}</Text>
+      <Text style={s.title}>Pagos registrados</Text>
 
       {esCobro(tipo)
         ? cobros.map(c => (
