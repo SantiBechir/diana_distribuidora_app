@@ -121,7 +121,7 @@ export default function EditProductoScreen({ navigation, route }: Props) {
         placeholder="0.00"
         value={precioCosto}
         onChangeText={setPrecioCosto}
-        keyboardType="numeric"
+        keyboardType="decimal-pad"
       />
       <FieldError message={errors.precio_costo} />
 
@@ -131,7 +131,7 @@ export default function EditProductoScreen({ navigation, route }: Props) {
         placeholder="0.00"
         value={precioVenta}
         onChangeText={setPrecioVenta}
-        keyboardType="numeric"
+        keyboardType="decimal-pad"
       />
       <FieldError message={errors.precio_venta} />
 

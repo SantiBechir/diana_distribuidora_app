@@ -17,10 +17,27 @@ function textoPDF(valor: string) {
   return valor.normalize('NFC').replace(/\s+/g, ' ').trim().replace(/[^\x20-\x7E\xA0-\xFF–—‘’“”€]/gu, '?');
 }
 
-export function archivoBoleta(pedido: PedidoCompleto) {
+export function referenciaBoleta(pedido: PedidoCompleto): string {
   if (pedido.estado === 'Cancelado') throw new Error('El pedido está cancelado.');
-  const referencia = pedido.numero_pedido ? String(pedido.numero_pedido) : pedido.id;
-  return new File([generarBoleta(pedido, referencia).output('arraybuffer')], `boleta-${referencia}.pdf`, { type: 'application/pdf' });
+  return pedido.numero_pedido ? String(pedido.numero_pedido) : pedido.id;
+}
+
+export function nombreArchivoBoleta(pedido: PedidoCompleto): string {
+  const referencia = referenciaBoleta(pedido).replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `boleta-${referencia}.pdf`;
+}
+
+export function bytesBoleta(pedido: PedidoCompleto): { nombre: string; bytes: Uint8Array } {
+  const referencia = referenciaBoleta(pedido);
+  const nombre = nombreArchivoBoleta(pedido);
+  const buffer = generarBoleta(pedido, referencia).output('arraybuffer');
+  return { nombre, bytes: new Uint8Array(buffer) };
+}
+
+export function archivoBoleta(pedido: PedidoCompleto) {
+  const referencia = referenciaBoleta(pedido);
+  const nombre = nombreArchivoBoleta(pedido);
+  return new File([generarBoleta(pedido, referencia).output('arraybuffer')], nombre, { type: 'application/pdf' });
 }
 
 export function generarBoleta(pedido: PedidoCompleto, referencia: string) {

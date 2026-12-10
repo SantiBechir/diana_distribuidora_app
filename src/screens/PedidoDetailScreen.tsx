@@ -1,12 +1,12 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Animated, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
 import { pedidoService } from '../services';
 import { pagoService } from '../services/pagoService';
 import { useSyncState } from '../hooks/useSyncState';
-import { archivoBoleta, descargarBoleta } from '../utils/boleta';
+import { exportarBoletaPDF } from '../utils/exportarBoleta';
 import { efectivo, pendiente } from '../offline/Finanzas';
 import { esEditable, fechaLocal } from '../utils/pedido';
 import { confirmAction } from '../utils/confirmAction';
@@ -23,6 +23,8 @@ export default function PedidoDetailScreen({ route, navigation }: Props) {
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  const [exportandoPdf, setExportandoPdf] = useState(false);
+  const exportandoPdfRef = useRef(false);
   const [pedido, setPedido] = useState<PedidoCompleto | null>(null);
   const [mostrarPagos, setMostrarPagos] = useState(false);
   const [confirmarSaldo, setConfirmarSaldo] = useState(false);
@@ -93,13 +95,18 @@ export default function PedidoDetailScreen({ route, navigation }: Props) {
     }
   };
 
-  const descargarPDF = () => {
-    if (!pedido) return;
+  const descargarPDF = async () => {
+    if (!pedido || exportandoPdfRef.current) return;
+    exportandoPdfRef.current = true;
+    setExportandoPdf(true);
     setActionError('');
     try {
-      descargarBoleta(archivoBoleta(pedido));
-    } catch {
-      setActionError('No se pudo generar la boleta PDF.');
+      await exportarBoletaPDF(pedido);
+    } catch (err: any) {
+      setActionError(err?.message || 'No se pudo generar la boleta PDF.');
+    } finally {
+      exportandoPdfRef.current = false;
+      setExportandoPdf(false);
     }
   };
 
@@ -155,7 +162,7 @@ export default function PedidoDetailScreen({ route, navigation }: Props) {
                 <Text
                   style={[
                     styles.financeSaldo,
-                    { color: saldoPendiente > 0 ? colors.warning : colors.primary },
+                    { color: pedido.estado === 'Cancelado' ? colors.subtext : saldoPendiente > 0 ? colors.warning : colors.primary },
                   ]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
@@ -211,9 +218,16 @@ export default function PedidoDetailScreen({ route, navigation }: Props) {
               </>
             )}
 
-            {Platform.OS === 'web' && pedido.estado !== 'Cancelado' && (
-              <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={descargarPDF}>
-                <Text style={styles.primaryBtnText}>Descargar boleta PDF</Text>
+            {pedido.estado !== 'Cancelado' && (
+              <TouchableOpacity
+                accessibilityRole="button"
+                disabled={exportandoPdf}
+                style={[styles.primaryBtn, exportandoPdf && { opacity: 0.6 }]}
+                onPress={() => void descargarPDF()}
+              >
+                <Text style={styles.primaryBtnText}>
+                  {exportandoPdf ? 'Generando PDF…' : 'Descargar boleta PDF'}
+                </Text>
               </TouchableOpacity>
             )}
 
@@ -425,29 +439,6 @@ const styles = StyleSheet.create({
   financeSaldo: { fontSize: 18, fontWeight: '800', marginTop: 2 },
   progressTrack: { height: 4, borderRadius: 2, backgroundColor: colors.border, overflow: 'hidden', marginTop: 12 },
   progressFill: { height: '100%', borderRadius: 2, backgroundColor: colors.primary },
-  actionsRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
-  primaryActionBtn: {
-    flex: 1.4,
-    height: 42,
-    borderRadius: 10,
-    backgroundColor: colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-  },
-  primaryActionText: { color: colors.white, fontWeight: '700', fontSize: 13 },
-  secondaryActionBtn: {
-    flex: 1,
-    height: 42,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-  },
-  secondaryActionText: { color: colors.text, fontWeight: '600', fontSize: 13, textAlign: 'center' },
   profitCollapsible: {
     marginTop: 12,
     marginBottom: 12,

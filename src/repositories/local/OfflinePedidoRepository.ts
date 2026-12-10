@@ -43,7 +43,7 @@ export class OfflinePedidoRepository implements IPedidoRepository {
   async cancel(id: string) {
     const pedido = await this.editable(id);
     await this.store.write('pedidos', id, orderRow({ ...pedido, estado: 'Cancelado', updated_at: new Date().toISOString() }));
-    await this.restaurarPreciosTrasCancelar(pedido);
+    await this.restaurarPreciosProductos(pedido);
   }
 
   /** RF3.5: actualiza precio de costo y venta en productos si el pedido guardado es el más reciente vigente. */
@@ -70,24 +70,29 @@ export class OfflinePedidoRepository implements IPedidoRepository {
     }
   }
 
-  /** Al cancelar un pedido, si el producto seguía con esos precios exactos, restaura los del pedido vigente anterior. */
-  private async restaurarPreciosTrasCancelar(cancelado: PedidoCompleto) {
-    const vigentes = (await this.pedidos()).filter(p => p.estado !== 'Cancelado').sort(masReciente);
-    const ultimosCancelado = new Map<string, { costo: number; venta: number }>();
-    for (const linea of cancelado.pedido_lineas) {
-      ultimosCancelado.set(linea.producto_id, {
+  /** Al cancelar o quitar líneas de un pedido, si el producto seguía con esos precios exactos y el pedido era el más reciente, restaura los del pedido vigente anterior. */
+  private async restaurarPreciosProductos(pedidoAnterior: PedidoCompleto, soloProductos?: Set<string>) {
+    const vigentes = (await this.pedidos())
+      .filter(p => p.estado !== 'Cancelado' && p.id !== pedidoAnterior.id)
+      .sort(masReciente);
+    const ultimosAnterior = new Map<string, { costo: number; venta: number }>();
+    for (const linea of pedidoAnterior.pedido_lineas) {
+      if (soloProductos && !soloProductos.has(linea.producto_id)) continue;
+      ultimosAnterior.set(linea.producto_id, {
         costo: linea.precio_unit_costo_centavos,
         venta: linea.precio_unit_venta_centavos,
       });
     }
-    for (const [productoId, preciosCancelado] of ultimosCancelado.entries()) {
+    for (const [productoId, preciosAnterior] of ultimosAnterior.entries()) {
       const prod = await this.store.get('productos', productoId);
       if (!prod) continue;
-      if (Number(prod.precio_costo_centavos) !== preciosCancelado.costo || Number(prod.precio_venta_centavos) !== preciosCancelado.venta) {
+      if (Number(prod.precio_costo_centavos) !== preciosAnterior.costo || Number(prod.precio_venta_centavos) !== preciosAnterior.venta) {
         continue; // El usuario ya editó el precio manualmente después; respetarlo.
       }
       const previo = vigentes.find(p => p.pedido_lineas.some(l => l.producto_id === productoId));
       if (!previo) continue;
+      // Solo restaurar si el pedido anterior/cancelado era más reciente que el vigente encontrado.
+      if (masReciente(pedidoAnterior, previo) > 0) continue;
       const lineaPrev = [...previo.pedido_lineas].reverse().find(l => l.producto_id === productoId)!;
       await this.store.write('productos', productoId, {
         precio_costo_centavos: lineaPrev.precio_unit_costo_centavos,
@@ -151,6 +156,13 @@ export class OfflinePedidoRepository implements IPedidoRepository {
     };
     await this.store.write('pedidos', id, orderRow(detalle), !previo);
     await this.actualizarPreciosProductos(detalle);
+    if (previo) {
+      const actuales = new Set(detalle.pedido_lineas.map(l => l.producto_id));
+      const quitados = new Set(previo.pedido_lineas.map(l => l.producto_id).filter(pid => !actuales.has(pid)));
+      if (quitados.size > 0) {
+        await this.restaurarPreciosProductos(previo, quitados);
+      }
+    }
     return (await this.getById(id))!;
   }
 }

@@ -94,7 +94,7 @@ export function matchesPedido(pedido: PedidoCompleto, query: string): boolean {
   if (proveedoresDePedido(pedido).toLocaleLowerCase('es-AR').includes(q)) return true;
   const sinNumeral = q.startsWith('#') ? q.slice(1).trim() : q;
   if (sinNumeral && pedido.numero_pedido != null && String(pedido.numero_pedido).includes(sinNumeral)) return true;
-  if (pedido.id.toLocaleLowerCase('es-AR').startsWith(sinNumeral)) return true;
+  if (sinNumeral && pedido.id.toLocaleLowerCase('es-AR').startsWith(sinNumeral)) return true;
   const fecha = new Date(pedido.fecha);
   const iso = fechaLocal(fecha);
   const ar = fecha.toLocaleDateString('es-AR');

@@ -9,6 +9,7 @@ import { Proveedor, PagoProveedor } from '../types/database.types';
 import { proveedorService } from '../services';
 import { pagoService } from '../services/pagoService';
 import { formatCentavos } from '../utils/money';
+import { fechaLocal } from '../utils/pedido';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
 
@@ -105,7 +106,7 @@ export default function ProveedorDetailScreen({ route, navigation }: Props) {
           <Card style={{ marginBottom: 8 }}>
             <View style={styles.rowBetween}>
               <Text style={styles.itemTitle}>
-                {new Date(item.fecha).toLocaleDateString('es-AR')}
+                {fechaLocal(new Date(item.fecha))}
               </Text>
               <Text style={styles.itemAmount}>
                 {formatCentavos(item.monto_centavos)}

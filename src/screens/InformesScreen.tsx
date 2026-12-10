@@ -15,7 +15,6 @@ import {
   fechaInforme,
   filtrarPedidosGanancia,
   FiltroEstadoGanancia,
-  gananciaPorPeriodo,
 } from '../utils/informes';
 import { formatCentavos } from '../utils/money';
 
@@ -248,7 +247,15 @@ function Ganancia({
   try {
     const filtros = { estado, clienteId: clienteId || undefined };
     const filtrados = filtrarPedidosGanancia(pedidos, desde, hasta, filtros);
-    const totales = gananciaPorPeriodo(pedidos, desde, hasta, filtros);
+    const totales = filtrados.reduce(
+      (acc, pedido) => {
+        acc.pedidos++;
+        acc.venta += pedido.total_centavos;
+        acc.costo += pedido.total_costo_centavos;
+        return acc;
+      },
+      { pedidos: 0, venta: 0, costo: 0 }
+    );
     const gananciaNeta = totales.venta - totales.costo;
 
     if (!totales.pedidos) {

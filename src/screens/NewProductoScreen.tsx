@@ -125,7 +125,7 @@ export default function NewProductoScreen({ navigation }: Props) {
         placeholder="0.00"
         value={precioCosto}
         onChangeText={v => { setPrecioCosto(v); setTouched(t => ({ ...t, precio_costo: true })); }}
-        keyboardType="numeric"
+        keyboardType="decimal-pad"
       />
       <FieldError message={showError('precio_costo')} />
 
@@ -135,7 +135,7 @@ export default function NewProductoScreen({ navigation }: Props) {
         placeholder="0.00"
         value={precioVenta}
         onChangeText={v => { setPrecioVenta(v); setTouched(t => ({ ...t, precio_venta: true })); }}
-        keyboardType="numeric"
+        keyboardType="decimal-pad"
       />
       <FieldError message={showError('precio_venta')} />
 

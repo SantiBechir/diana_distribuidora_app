@@ -1,7 +1,7 @@
 import { Finanzas, Distribucion, mismoReparto } from './Finanzas';
 import { Action, Change, Entity, PullBarrier, Row, SqlConnection, recordKey, writableData } from './types';
 
-import type { PedidoCompleto } from '../types/database.types';
+import type { Cliente, PedidoCompleto, Producto, Proveedor } from '../types/database.types';
 import { esEditable } from '../utils/pedido';
 import { orderPayload } from './orderRecord';
 
@@ -92,13 +92,58 @@ export class LocalStore {
 
   private async leerFinanzas(db: SqlConnection) {
     const datos = await db.all<{ entity: Entity; data: string }>(
-      "SELECT entity, data FROM local_records WHERE deleted = 0 AND entity <> 'productos'"
+      'SELECT entity, data FROM local_records WHERE deleted = 0'
     );
     const filas = (entity: Entity): Row[] => datos.filter(r => r.entity === entity).map(r => JSON.parse(r.data));
+    const clientes = filas('clientes');
+    const productos = filas('productos');
+    const proveedores = filas('proveedores');
+    const clientesById = new Map(clientes.map(r => [r.id, r]));
+    const productosById = new Map(productos.map(r => [r.id, r]));
+    const proveedoresById = new Map(proveedores.map(r => [r.id, r]));
+    const pedidos = filas('pedidos').map(r => {
+      const detalle = r.detalle as PedidoCompleto;
+      const clienteActual = clientesById.get(detalle.cliente_id);
+      const cliente: Cliente = clienteActual
+        ? {
+            ...detalle.cliente,
+            ...(clienteActual as unknown as Cliente),
+            saldo_centavos: Number(clienteActual.saldo_centavos ?? detalle.cliente.saldo_centavos ?? 0),
+            saldo: Number(clienteActual.saldo_centavos ?? detalle.cliente.saldo_centavos ?? 0) / 100,
+          }
+        : detalle.cliente;
+      const pedido_lineas = detalle.pedido_lineas.map(linea => {
+        const prodActual = productosById.get(linea.producto_id);
+        const provActual = proveedoresById.get(linea.proveedor_id);
+        return {
+          ...linea,
+          producto: prodActual
+            ? {
+                ...linea.producto,
+                ...(prodActual as unknown as Producto),
+                activo: Boolean(prodActual.activo),
+                precio_costo_centavos: Number(prodActual.precio_costo_centavos ?? linea.producto.precio_costo_centavos ?? 0),
+                precio_venta_centavos: Number(prodActual.precio_venta_centavos ?? linea.producto.precio_venta_centavos ?? 0),
+                precio_costo: Number(prodActual.precio_costo_centavos ?? linea.producto.precio_costo_centavos ?? 0) / 100,
+                precio_venta: Number(prodActual.precio_venta_centavos ?? linea.producto.precio_venta_centavos ?? 0) / 100,
+              }
+            : linea.producto,
+          proveedor: provActual
+            ? {
+                ...linea.proveedor,
+                ...(provActual as unknown as Proveedor),
+                saldo_centavos: Number(provActual.saldo_centavos ?? linea.proveedor?.saldo_centavos ?? 0),
+                saldo: Number(provActual.saldo_centavos ?? linea.proveedor?.saldo_centavos ?? 0) / 100,
+              }
+            : linea.proveedor,
+        };
+      });
+      return { ...detalle, cliente, pedido_lineas };
+    });
     return new Finanzas(
-      filas('clientes'),
-      filas('proveedores'),
-      filas('pedidos').map(r => r.detalle as PedidoCompleto),
+      clientes,
+      proveedores,
+      pedidos,
       filas('pagos_clientes'),
       filas('pagos_proveedores')
     );

@@ -18,7 +18,10 @@ function load(file) {
   const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  const localRequire = name => name.startsWith('.') ? load(path.resolve(path.dirname(filename), `${name}.ts`)) : require(name);
+  const localRequire = name => {
+    if (name === '../repositories') return {};
+    return name.startsWith('.') ? load(path.resolve(path.dirname(filename), `${name}.ts`)) : require(name);
+  };
   vm.runInThisContext(`(function(require,exports){${code}\n})`, { filename })(localRequire, exports);
   return exports;
 }
@@ -344,6 +347,8 @@ test('Búsqueda libre de pedidos por cliente, proveedor, fecha y número de pedi
     assert.equal(matchesPedido(conNumero, 'notari'), true);
     assert.equal(matchesPedido(conNumero, '#42'), true);
     assert.equal(matchesPedido(conNumero, '42'), true);
+    assert.equal(matchesPedido(conNumero, '#'), false);
+    assert.equal(matchesPedido(conNumero, '#   '), false);
     assert.equal(matchesPedido(conNumero, '2026-11-26'), true);
     assert.equal(matchesPedido(conNumero, 'inexistente'), false);
   } finally { app.close(); }
@@ -676,5 +681,162 @@ test('Errores técnicos de sincronización (Failed to fetch, AbortError) se trad
     assert.ok(engine.getSnapshot().error);
     assert.doesNotMatch(engine.getSnapshot().error, /failed to fetch/i);
     assert.match(engine.getSnapshot().error, /Sin conexión con el servidor/);
+  } finally { app.close(); }
+});
+
+test('ClienteService rechaza nombres y CUIL duplicados al crear o modificar', async () => {
+  const { ClienteService } = load('src/services/clienteService.ts');
+  const app = local();
+  try {
+    const service = new ClienteService(app.clientes);
+    const primero = await service.create({ nombre: 'Almacén Don Pepe', cuil: '20123456789' });
+    await assert.rejects(() => service.create({ nombre: '  almacén don pepe  ' }), /Ya existe un cliente con el nombre/);
+    await assert.rejects(() => service.create({ nombre: 'Otro Cliente', cuil: '20-12345678-9' }), /Ya existe un cliente con el CUIL/);
+
+    const segundo = await service.create({ nombre: 'Verdulería Sur', cuil: '27-98765432-1' });
+    // Editar el mismo cliente conservando su nombre/CUIL funciona
+    await service.update(primero.id, { nombre: 'Almacén Don Pepe', cuil: '20-12345678-9', notas: 'Actualizado' });
+    // Editar para duplicar el nombre o CUIL de otro cliente se rechaza
+    await assert.rejects(() => service.update(segundo.id, { nombre: 'almacén don pepe' }), /Ya existe otro cliente con el nombre/);
+    await assert.rejects(() => service.update(segundo.id, { cuil: '20123456789' }), /Ya existe otro cliente con el CUIL/);
+  } finally { app.close(); }
+});
+
+test('RF3.5: cancelar un pedido antiguo no pisa el precio actual y quitar una línea del último pedido restaura el previo', async () => {
+  const app = local();
+  try {
+    const input = await fixturePedido(app);
+    const prodA = input.lineas[0].producto_id;
+    const prodB = (await app.productos.create({ nombre: 'Tomate', precio_costo_centavos: 1000, precio_venta_centavos: 2000 })).id;
+    const prov = input.lineas[0].proveedor_id;
+
+    // 1. Pedido viejo de prodA a $1000/$2000
+    const viejo = await app.pedidos.create({
+      pedido: { ...input.pedido, fecha: '2026-05-01T12:00:00Z' },
+      lineas: [{ producto_id: prodA, proveedor_id: prov, cantidad: 1, precio_unit_costo_centavos: 1000, precio_unit_venta_centavos: 2000 }],
+    });
+    // 2. Pedido posterior de prodA a $3000/$5000
+    await app.pedidos.create({
+      pedido: { ...input.pedido, fecha: '2026-05-10T12:00:00Z' },
+      lineas: [{ producto_id: prodA, proveedor_id: prov, cantidad: 1, precio_unit_costo_centavos: 3000, precio_unit_venta_centavos: 5000 }],
+    });
+    // 3. Usuario edita manualmente prodA de vuelta a $1000/$2000 y cancela el pedido viejo -> NO debe pisarlo con $3000/$5000
+    await app.productos.update(prodA, { precio_costo_centavos: 1000, precio_venta_centavos: 2000 });
+    await app.pedidos.cancel(viejo.id);
+    assert.equal((await app.productos.getById(prodA)).precio_venta_centavos, 2000);
+
+    // 4. Pedido más reciente con prodA ($4000/$7000) y prodB ($1500/$2500); al quitar prodA en edición, restaura $3000/$5000
+    const ultimo = await app.pedidos.create({
+      pedido: { ...input.pedido, fecha: '2026-05-20T12:00:00Z' },
+      lineas: [
+        { producto_id: prodA, proveedor_id: prov, cantidad: 1, precio_unit_costo_centavos: 4000, precio_unit_venta_centavos: 7000 },
+        { producto_id: prodB, proveedor_id: prov, cantidad: 1, precio_unit_costo_centavos: 1500, precio_unit_venta_centavos: 2500 },
+      ],
+    });
+    assert.equal((await app.productos.getById(prodA)).precio_venta_centavos, 7000);
+    await app.pedidos.update(ultimo.id, {
+      lineas: [{ producto_id: prodB, proveedor_id: prov, cantidad: 2, precio_unit_costo_centavos: 1500, precio_unit_venta_centavos: 2500 }],
+    });
+    assert.equal((await app.productos.getById(prodA)).precio_costo_centavos, 3000);
+    assert.equal((await app.productos.getById(prodA)).precio_venta_centavos, 5000);
+  } finally { app.close(); }
+});
+
+test('Renombrar cliente, producto o proveedor offline se refleja inmediatamente en los pedidos cacheados', async () => {
+  const app = local();
+  try {
+    const input = await fixturePedido(app);
+    const pedido = await app.pedidos.create(input);
+    const clienteId = input.pedido.cliente_id;
+    const productoId = input.lineas[0].producto_id;
+    const proveedorId = input.lineas[0].proveedor_id;
+
+    await app.clientes.update(clienteId, { nombre: 'Cliente Renombrado' });
+    await app.productos.update(productoId, { nombre: 'Papa Lavada', unidad: 'Cajón' });
+    await app.proveedores.update(proveedorId, { nombre: 'Notari Central' });
+
+    const actualizado = await app.pedidos.getById(pedido.id);
+    assert.equal(actualizado.cliente.nombre, 'Cliente Renombrado');
+    assert.equal(actualizado.pedido_lineas[0].producto.nombre, 'Papa Lavada');
+    assert.equal(actualizado.pedido_lineas[0].producto.unidad, 'Cajón');
+    assert.equal(actualizado.pedido_lineas[0].proveedor.nombre, 'Notari Central');
+    // Los precios históricos de la línea del pedido se mantienen intactos
+    assert.equal(actualizado.pedido_lineas[0].precio_unit_venta_centavos, 500000);
+  } finally { app.close(); }
+});
+
+test('Boleta PDF genera bytes válidos sin DOM y exporta vía caché + hoja nativa en móvil (iOS/Android)', async () => {
+  const { bytesBoleta, nombreArchivoBoleta } = load('src/utils/boleta.ts');
+  const app = local();
+  try {
+    const input = await fixturePedido(app);
+    const pedido = await app.pedidos.create(input);
+    const conNumero = { ...pedido, numero_pedido: 15 };
+
+    assert.equal(nombreArchivoBoleta(pedido), `boleta-${pedido.id}.pdf`);
+    assert.equal(nombreArchivoBoleta(conNumero), 'boleta-15.pdf');
+
+    const { nombre, bytes } = bytesBoleta(conNumero);
+    assert.equal(nombre, 'boleta-15.pdf');
+    assert.ok(bytes instanceof Uint8Array);
+    assert.equal(Buffer.from(bytes.slice(0, 5)).toString('ascii'), '%PDF-');
+
+    const cancelado = { ...conNumero, estado: 'Cancelado' };
+    assert.throws(() => bytesBoleta(cancelado), /cancelado/);
+
+    // Simular ejecución en iOS/Android con mocks de react-native, expo-file-system y expo-sharing
+    let creado = null;
+    let escrito = null;
+    let compartido = null;
+    let sharingDisponible = true;
+    const orden = [];
+
+    const code = ts.transpileModule(fs.readFileSync(path.resolve('src/utils/exportarBoleta.ts'), 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const exportsMod = {};
+    const mockRequire = name => {
+      if (name === 'react-native') return { Platform: { OS: 'ios' } };
+      if (name === 'expo-file-system') {
+        return {
+          Paths: { cache: 'file:///cache/' },
+          File: class MockExpoFile {
+            constructor(dir, fileName) { this.uri = `${dir}${fileName}`; }
+            create(opts) { orden.push('create'); creado = { uri: this.uri, opts }; }
+            async write(data) {
+              await Promise.resolve();
+              orden.push('write');
+              escrito = data;
+            }
+          },
+        };
+      }
+      if (name === 'expo-sharing') {
+        return {
+          isAvailableAsync: async () => sharingDisponible,
+          shareAsync: async (uri, opts) => { orden.push('share'); compartido = { uri, opts }; },
+        };
+      }
+      if (name === './boleta') return load('src/utils/boleta.ts');
+      return require(name);
+    };
+    vm.runInThisContext(`(function(require,exports){${code}\n})`, { filename: 'exportarBoleta.ts' })(mockRequire, exportsMod);
+
+    await exportsMod.exportarBoletaPDF(conNumero);
+    assert.deepEqual(orden, ['create', 'write', 'share']);
+    assert.deepEqual(creado, { uri: 'file:///cache/boleta-15.pdf', opts: { intermediates: true, overwrite: true } });
+    assert.ok(escrito instanceof Uint8Array && escrito.length > 100);
+    assert.equal(Buffer.from(escrito.slice(0, 5)).toString('ascii'), '%PDF-');
+    assert.deepEqual(compartido, {
+      uri: 'file:///cache/boleta-15.pdf',
+      opts: {
+        mimeType: 'application/pdf',
+        UTI: 'com.adobe.pdf',
+        dialogTitle: 'Boleta Pedido #15',
+      },
+    });
+
+    sharingDisponible = false;
+    await assert.rejects(() => exportsMod.exportarBoletaPDF(conNumero), /no permite exportar/);
   } finally { app.close(); }
 });

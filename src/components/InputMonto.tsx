@@ -7,13 +7,16 @@ export interface InputMontoProps {
   value: number | null;
   onChangeValue: (value: number | null) => void;
   maximoCentavos?: number;
+  errorMaximo?: string;
   accessibilityLabel?: string;
   placeholder?: string;
   editable?: boolean;
 }
 
+const MAX_INTEGER_DIGITS = 12;
+
 function formatIntegerEsAr(intStr: string): string {
-  const clean = intStr.replace(/^0+(?=\d)/, '');
+  const clean = intStr.replace(/^0+(?=\d)/, '').slice(0, MAX_INTEGER_DIGITS);
   const digits = clean === '' ? '0' : clean;
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
@@ -21,6 +24,7 @@ function formatIntegerEsAr(intStr: string): string {
 export function formatNumberToFixedEsAr(num: number | null): string {
   if (num == null || !Number.isFinite(num) || num <= 0) return '';
   const centavos = Math.round((num + Number.EPSILON) * 100);
+  if (!Number.isSafeInteger(centavos)) return '';
   const intPart = Math.floor(centavos / 100);
   const decPart = centavos % 100;
   const intFormatted = formatIntegerEsAr(String(intPart));
@@ -32,8 +36,10 @@ function parseToNumeric(formatted: string): number | null {
   if (!formatted || formatted === '0,') return null;
   const normalized = formatted.replace(/\./g, '').replace(',', '.');
   const num = Number(normalized);
-  if (!Number.isFinite(num) || num === 0) return null;
-  return Math.round((num + Number.EPSILON) * 100) / 100;
+  if (!Number.isFinite(num) || num <= 0) return null;
+  const centavos = Math.round((num + Number.EPSILON) * 100);
+  if (!Number.isSafeInteger(centavos) || centavos <= 0) return null;
+  return centavos / 100;
 }
 
 function normalizeRawToEsAr(raw: string, allowSingleDotAsDecimal = false): string {
@@ -96,6 +102,7 @@ export function InputMonto({
   value,
   onChangeValue,
   maximoCentavos,
+  errorMaximo,
   accessibilityLabel = 'Importe del pago',
   placeholder = '0,00',
   editable = true,
@@ -197,8 +204,19 @@ export function InputMonto({
     onChangeValue(numeric);
   };
 
-  const centavosActuales = value != null && value > 0 ? pesosToCentavos(value) : 0;
-  const excedeMaximo = maximoCentavos !== undefined && centavosActuales > maximoCentavos;
+  let centavosActuales = 0;
+  let overflow = false;
+  if (value != null && Number.isFinite(value) && value > 0) {
+    try {
+      centavosActuales = pesosToCentavos(value);
+    } catch {
+      overflow = true;
+    }
+  }
+  const excedeMaximo = overflow || (maximoCentavos !== undefined && centavosActuales > maximoCentavos);
+  const textoError = overflow
+    ? 'El importe excede el máximo permitido.'
+    : errorMaximo ?? `El monto no puede superar el saldo pendiente (${formatCentavosCompact(maximoCentavos)})`;
 
   return (
     <View>
@@ -222,7 +240,7 @@ export function InputMonto({
       </View>
       {excedeMaximo && (
         <Text style={styles.errorText}>
-          El monto no puede superar el saldo pendiente ({formatCentavosCompact(maximoCentavos)})
+          {textoError}
         </Text>
       )}
     </View>

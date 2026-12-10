@@ -416,6 +416,9 @@ function Formulario({
                   </TouchableOpacity>
                 );
               })}
+              {seleccion.length === 0 && (
+                <Text style={s.text}>Seleccioná al menos un pedido con deuda.</Text>
+              )}
             </>
           ) : (
             <Text style={s.text}>Deuda disponible: {dinero(maximoDisponible)}</Text>
@@ -447,6 +450,7 @@ function Formulario({
             placeholder="0,00"
             value={monto}
             maximoCentavos={maximoDisponible}
+            errorMaximo={esCobro(tipo) && seleccion.length === 0 ? 'Seleccioná al menos un pedido para imputar el pago.' : undefined}
             onChangeValue={v => { setMonto(v); setError(''); }}
           />
 

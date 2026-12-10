@@ -83,9 +83,24 @@ export class ClienteService {
       }
     }
 
+    const nombreTrim = data.nombre.trim();
+    const existentes = await this.repo.getAll();
+    const duplicadoNombre = existentes.find(
+      c => c.nombre.trim().toLocaleLowerCase('es-AR') === nombreTrim.toLocaleLowerCase('es-AR')
+    );
+    if (duplicadoNombre) {
+      throw new Error(`Ya existe un cliente con el nombre "${nombreTrim}".`);
+    }
+    if (cuilFormateado) {
+      const duplicadoCuil = existentes.find(c => c.cuil === cuilFormateado);
+      if (duplicadoCuil) {
+        throw new Error(`Ya existe un cliente con el CUIL "${cuilFormateado}".`);
+      }
+    }
+
     return this.repo.create({
       ...data,
-      nombre: data.nombre.trim(),
+      nombre: nombreTrim,
       cuil: cuilFormateado,
       mail: data.mail?.trim() || null,
       telefono: data.telefono?.trim() || null,
@@ -112,9 +127,28 @@ export class ClienteService {
       }
     }
 
+    const nombreTrim = data.nombre !== undefined ? data.nombre.trim() : undefined;
+    if (nombreTrim || cuilFormateado) {
+      const existentes = await this.repo.getAll();
+      if (nombreTrim) {
+        const duplicadoNombre = existentes.find(
+          c => c.id !== id && c.nombre.trim().toLocaleLowerCase('es-AR') === nombreTrim.toLocaleLowerCase('es-AR')
+        );
+        if (duplicadoNombre) {
+          throw new Error(`Ya existe otro cliente con el nombre "${nombreTrim}".`);
+        }
+      }
+      if (cuilFormateado) {
+        const duplicadoCuil = existentes.find(c => c.id !== id && c.cuil === cuilFormateado);
+        if (duplicadoCuil) {
+          throw new Error(`Ya existe otro cliente con el CUIL "${cuilFormateado}".`);
+        }
+      }
+    }
+
     return this.repo.update(id, {
       ...data,
-      nombre: data.nombre ? data.nombre.trim() : undefined,
+      nombre: nombreTrim,
       cuil: cuilFormateado,
       mail: data.mail !== undefined ? data.mail?.trim() || null : undefined,
       telefono: data.telefono !== undefined ? data.telefono?.trim() || null : undefined,
