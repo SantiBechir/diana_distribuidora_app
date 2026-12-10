@@ -3,8 +3,6 @@ import { Proveedor, ProveedorInsert, ProveedorUpdate } from '../types/database.t
 
 export interface ProveedorValidationErrors {
   nombre?: string;
-  telefono?: string;
-  saldo_centavos?: string;
 }
 
 export class ProveedorService {
@@ -14,9 +12,6 @@ export class ProveedorService {
     this.repo = repo;
   }
 
-  /**
-   * Valida los datos de un proveedor.
-   */
   validate(data: Partial<ProveedorInsert | ProveedorUpdate>): {
     isValid: boolean;
     errors: ProveedorValidationErrors;
@@ -31,60 +26,31 @@ export class ProveedorService {
       }
     }
 
-    if (data.telefono) {
-      const cleanTel = data.telefono.trim();
-      if (cleanTel.length > 0) {
-        const phoneRegex = /^[0-9+\s\-()]{6,20}$/;
-        if (!phoneRegex.test(cleanTel)) {
-          errors.telefono = 'El formato del teléfono no es válido.';
-        }
-      }
-    }
-
-    if (data.saldo_centavos !== undefined &&
-        (!Number.isSafeInteger(data.saldo_centavos) || data.saldo_centavos < 0)) {
-      errors.saldo_centavos = 'El saldo inicial debe ser un importe válido mayor o igual a cero.';
-    }
-
     return {
       isValid: Object.keys(errors).length === 0,
       errors,
     };
   }
 
-  /**
-   * Obtiene todos los proveedores ordenados alfabéticamente.
-   */
   async getAll(): Promise<Proveedor[]> {
     return this.repo.getAll();
   }
 
-  /**
-   * Obtiene un proveedor por su identificador UUID.
-   */
   async getById(id: string): Promise<Proveedor | null> {
     if (!id) throw new Error('ID de proveedor no proporcionado.');
     return this.repo.getById(id);
   }
 
-  /**
-   * Busca proveedores por nombre.
-   */
   async search(query: string): Promise<Proveedor[]> {
     return this.repo.search(query);
   }
 
-  /**
-   * Da de alta un nuevo proveedor.
-   */
   async create(data: ProveedorInsert): Promise<Proveedor> {
     const { isValid, errors } = this.validate(data);
     if (!isValid) {
-      const firstError = Object.values(errors)[0];
-      throw new Error(firstError);
+      throw new Error(Object.values(errors)[0]);
     }
 
-    // Verificar si ya existe un proveedor con el mismo nombre (case-insensitive)
     const existentes = await this.repo.search(data.nombre.trim());
     const duplicado = existentes.find(
       p => p.nombre.trim().toLowerCase() === data.nombre.trim().toLowerCase()
@@ -97,21 +63,16 @@ export class ProveedorService {
       ...data,
       nombre: data.nombre.trim(),
       direccion: data.direccion?.trim() || null,
-      telefono: data.telefono?.trim() || null,
-      saldo_centavos: Math.round(data.saldo_centavos ?? 0),
+      saldo_centavos: 0,
     });
   }
 
-  /**
-   * Modifica un proveedor existente.
-   */
   async update(id: string, data: ProveedorUpdate): Promise<Proveedor> {
     if (!id) throw new Error('ID de proveedor requerido para actualizar.');
 
     const { isValid, errors } = this.validate(data);
     if (!isValid) {
-      const firstError = Object.values(errors)[0];
-      throw new Error(firstError);
+      throw new Error(Object.values(errors)[0]);
     }
 
     if (data.nombre) {
@@ -128,23 +89,6 @@ export class ProveedorService {
       ...data,
       nombre: data.nombre ? data.nombre.trim() : undefined,
       direccion: data.direccion !== undefined ? data.direccion?.trim() || null : undefined,
-      telefono: data.telefono !== undefined ? data.telefono?.trim() || null : undefined,
     });
-  }
-
-  /**
-   * Elimina un proveedor.
-   */
-  async delete(id: string): Promise<void> {
-    if (!id) throw new Error('ID de proveedor requerido para eliminar.');
-    return this.repo.delete(id);
-  }
-
-  /**
-   * Actualiza el saldo en centavos adeudado al proveedor.
-   */
-  async updateSaldo(id: string, nuevoSaldoCentavos: number): Promise<void> {
-    if (!id) throw new Error('ID de proveedor requerido para actualizar saldo.');
-    return this.repo.updateSaldo(id, nuevoSaldoCentavos);
   }
 }

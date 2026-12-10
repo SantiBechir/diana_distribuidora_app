@@ -64,3 +64,16 @@ export function formatPesos(pesos: number | null | undefined): string {
     maximumFractionDigits: 2,
   }).format(safe);
 }
+
+/**
+ * Formatea centavos sin decimales si el monto es entero ($ 6.000) o con 2 decimales ($ 100,50).
+ */
+export function formatCentavosCompact(centavos: number | null | undefined): string {
+  const valor = centavos ?? 0;
+  const esEntero = Math.round(valor) % 100 === 0;
+  const pesos = centavosToPesos(valor);
+  return `$ ${pesos.toLocaleString('es-AR', {
+    minimumFractionDigits: esEntero ? 0 : 2,
+    maximumFractionDigits: esEntero ? 0 : 2,
+  })}`;
+}

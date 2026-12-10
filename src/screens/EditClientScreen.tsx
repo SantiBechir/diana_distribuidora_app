@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useFormGuard } from '../hooks/useFormGuard';
 import { FieldError } from '../components/FieldError';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView } from 'react-native';
 import { clienteService } from '../services';
 import { colors } from '../theme/colors';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -19,13 +19,15 @@ export default function EditClientScreen({ navigation, route }: Props) {
   const [tipo, setTipo] = useState<'Regular' | 'Licitación'>(cliente.tipo);
   const [notas, setNotas] = useState(cliente.notas || '');
   const [saving, setSaving] = useState(false);
-  const { markSaved } = useFormGuard([nombre, cuil, mail, telefono, direccion, tipo, notas], saving);
+  const [saveError, setSaveError] = useState('');
+  const { exitAfterSave } = useFormGuard([nombre, cuil, mail, telefono, direccion, tipo, notas], saving);
   const validation = clienteService.validate({ nombre, cuil, mail, telefono });
   const errors = validation.errors;
 
   const onSave = async () => {
     try {
       setSaving(true);
+      setSaveError('');
       await clienteService.update(cliente.id, {
         nombre,
         cuil,
@@ -35,13 +37,9 @@ export default function EditClientScreen({ navigation, route }: Props) {
         tipo,
         notas,
       });
-
-      markSaved();
-      Alert.alert('Éxito', 'Cliente actualizado exitosamente.', [
-        { text: 'Aceptar', onPress: () => navigation.goBack() },
-      ]);
+      exitAfterSave();
     } catch (error: any) {
-      Alert.alert('Error', error?.message || 'No se pudo actualizar el cliente.');
+      setSaveError(error?.message || 'Error al guardar. Intente nuevamente.');
     } finally {
       setSaving(false);
     }
@@ -146,76 +144,43 @@ export default function EditClientScreen({ navigation, route }: Props) {
         numberOfLines={3}
       />
 
-      <TouchableOpacity
-        disabled={saving || !validation.isValid}
-        onPress={onSave}
-        style={[styles.button, { opacity: saving || !validation.isValid ? 0.6 : 1 }]}
-        activeOpacity={0.8}
-      >
-        <Text style={styles.buttonText}>{saving ? 'Guardando...' : 'Guardar cambios'}</Text>
-      </TouchableOpacity>
+      <FieldError message={saveError} />
+      <View style={styles.footer}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          disabled={saving}
+          onPress={() => navigation.goBack()}
+          style={[styles.cancelButton, { opacity: saving ? 0.6 : 1 }]}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.cancelText}>Cancelar</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          accessibilityRole="button"
+          disabled={saving || !validation.isValid}
+          onPress={onSave}
+          style={[styles.button, { opacity: saving || !validation.isValid ? 0.6 : 1 }]}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.buttonText}>{saving ? 'Guardando...' : 'Guardar cambios'}</Text>
+        </TouchableOpacity>
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bg,
-    padding: 16,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: colors.text,
-    marginBottom: 16,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.text,
-    marginBottom: 6,
-    marginTop: 12,
-  },
-  input: {
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    fontSize: 15,
-    color: colors.text,
-  },
-  textArea: {
-    minHeight: 70,
-    textAlignVertical: 'top',
-  },
-  row: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 6,
-  },
-  pill: {
-    flex: 1,
-    borderRadius: 12,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  pillText: {
-    fontWeight: '600',
-    fontSize: 15,
-  },
-  button: {
-    marginTop: 28,
-    backgroundColor: colors.primary,
-    paddingVertical: 15,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  buttonText: {
-    color: colors.white,
-    fontWeight: '700',
-    fontSize: 16,
-  },
+  container: { flex: 1, backgroundColor: colors.bg, padding: 16 },
+  title: { fontSize: 24, fontWeight: '700', color: colors.text, marginBottom: 16 },
+  label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 6, marginTop: 12 },
+  input: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 12, fontSize: 15, color: colors.text },
+  textArea: { minHeight: 70, textAlignVertical: 'top' },
+  row: { flexDirection: 'row', gap: 10, marginTop: 6 },
+  pill: { flex: 1, borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
+  pillText: { fontWeight: '600', fontSize: 15 },
+  footer: { flexDirection: 'row', gap: 10, marginTop: 28 },
+  cancelButton: { flex: 1, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, paddingVertical: 15, borderRadius: 12, alignItems: 'center' },
+  cancelText: { color: colors.text, fontWeight: '700', fontSize: 16 },
+  button: { flex: 1, backgroundColor: colors.primary, paddingVertical: 15, borderRadius: 12, alignItems: 'center' },
+  buttonText: { color: colors.white, fontWeight: '700', fontSize: 16 },
 });

@@ -1,8 +1,10 @@
+import { useSyncState } from '../hooks/useSyncState';
+import { FieldError } from '../components/FieldError';
 import React, { useMemo, useState, useCallback } from 'react';
 import { View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { clienteService } from '../services';
-import { matchesCliente } from '../utils/clientSearch';
+import { clientesVisibles } from '../utils/clientSearch';
 import { Cliente } from '../types/database.types';
 import { colors } from '../theme/colors';
 import { SearchBar } from '../components/SearchBar';
@@ -18,32 +20,30 @@ export default function ClientsListScreen({ navigation }: Props) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [q, setQ] = useState('');
+  const { revision } = useSyncState();
+  const [loadError, setLoadError] = useState('');
 
   const fetchClients = useCallback(async () => {
     try {
       setLoading(true);
+      setLoadError('');
       const data = await clienteService.getAll();
       setClients(data);
     } catch (error: any) {
-      console.log('Error cargando clientes:', error?.message || error);
+      setLoadError(error?.message || 'No se pudieron leer los datos locales.');
     } finally {
       setLoading(false);
     }
   }, []);
 
-  // Refresca automáticamente al recibir el foco (al volver de crear o editar)
   useFocusEffect(
     useCallback(() => {
       fetchClients();
-    }, [fetchClients])
+    }, [fetchClients, revision])
   );
 
-  // Búsqueda por coincidencia en nombre o CUIL
-  const filtered = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    if (!s) return clients;
-    return clients.filter(c => matchesCliente(c, s));
-  }, [q, clients]);
+  // Sin búsqueda muestra todos ordenados por más recientes; busca por nombre o CUIL (CU1)
+  const filtered = useMemo(() => clientesVisibles(clients, q), [clients, q]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -52,8 +52,7 @@ export default function ClientsListScreen({ navigation }: Props) {
   };
 
   const renderItem = ({ item }: { item: Cliente }) => {
-    const saldoColor =
-      item.saldo_centavos > 0 ? colors.danger : item.saldo_centavos < 0 ? colors.info : colors.primary;
+    const saldoColor = item.saldo_centavos > 0 ? colors.danger : colors.primary;
 
     return (
       <TouchableOpacity
@@ -70,9 +69,7 @@ export default function ClientsListScreen({ navigation }: Props) {
           </View>
 
           <View style={styles.metaRow}>
-            {item.cuil ? (
-              <Text style={styles.cuilBadge}>CUIL: {item.cuil}</Text>
-            ) : null}
+            {item.cuil ? <Text style={styles.cuilBadge}>CUIL: {item.cuil}</Text> : null}
             <Text style={styles.sub}>{item.telefono ?? 'Sin teléfono'}</Text>
           </View>
 
@@ -95,6 +92,7 @@ export default function ClientsListScreen({ navigation }: Props) {
         onChangeText={setQ}
         placeholder="Buscar por nombre o CUIL..."
       />
+      <FieldError message={loadError} />
       <FlatList
         contentContainerStyle={{ paddingVertical: 12 }}
         data={loading ? [] : filtered}
@@ -111,8 +109,9 @@ export default function ClientsListScreen({ navigation }: Props) {
         showsVerticalScrollIndicator={false}
       />
 
-      {/* Botón flotante para agregar nuevo cliente */}
       <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="Agregar nuevo cliente"
         style={styles.fab}
         onPress={() => navigation.navigate('NewClient')}
         activeOpacity={0.8}
@@ -124,94 +123,25 @@ export default function ClientsListScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bg,
-    padding: 16,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: colors.text,
-    marginBottom: 12,
-  },
-  rowBetween: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 8,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 4,
-    marginBottom: 6,
-    flexWrap: 'wrap',
-  },
+  container: { flex: 1, backgroundColor: colors.bg, padding: 16 },
+  title: { fontSize: 28, fontWeight: '700', color: colors.text, marginBottom: 12 },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4, marginBottom: 6, flexWrap: 'wrap' },
   cuilBadge: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.primaryDark,
-    backgroundColor: colors.primaryLight,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
+    fontSize: 12, fontWeight: '600', color: colors.primaryDark,
+    backgroundColor: colors.primaryLight, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6,
   },
-  name: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: colors.text,
-    flex: 1,
-  },
-  sub: {
-    color: colors.subtext,
-    fontSize: 13,
-  },
-  address: {
-    color: colors.subtext,
-    fontSize: 13,
-    flex: 1,
-  },
-  saldo: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  badge: {
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  badgeText: {
-    color: colors.primaryDark,
-    fontWeight: '600',
-    fontSize: 12,
-  },
-  empty: {
-    textAlign: 'center',
-    marginTop: 40,
-    color: colors.subtext,
-  },
+  name: { fontSize: 18, fontWeight: '600', color: colors.text, flex: 1 },
+  sub: { color: colors.subtext, fontSize: 13 },
+  address: { color: colors.subtext, fontSize: 13, flex: 1 },
+  saldo: { fontSize: 16, fontWeight: '700' },
+  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  badgeText: { color: colors.primaryDark, fontWeight: '600', fontSize: 12 },
+  empty: { textAlign: 'center', marginTop: 40, color: colors.subtext },
   fab: {
-    position: 'absolute',
-    bottom: 24,
-    right: 24,
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 8,
+    position: 'absolute', bottom: 24, right: 24, width: 60, height: 60, borderRadius: 30,
+    backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center',
+    shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 8,
   },
-  fabText: {
-    fontSize: 32,
-    color: colors.white,
-    fontWeight: '300',
-    marginTop: -2,
-  },
+  fabText: { fontSize: 32, color: colors.white, fontWeight: '300', marginTop: -2 },
 });

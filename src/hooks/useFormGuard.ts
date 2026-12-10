@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Platform } from 'react-native';
 import { useNavigation, usePreventRemove } from '@react-navigation/native';
 
@@ -8,6 +8,7 @@ export function useFormGuard(values: unknown[], saving: boolean) {
   const current = JSON.stringify(values);
   const initial = useRef(current);
   const [saved, setSaved] = useState(initial.current);
+  const [exitPending, setExitPending] = useState(false);
 
   usePreventRemove(saving || current !== saved, ({ data }) => {
     if (saving) return;
@@ -22,5 +23,12 @@ export function useFormGuard(values: unknown[], saving: boolean) {
     ]);
   });
 
-  return { markSaved: () => setSaved(current) };
+  useEffect(() => {
+    if (exitPending && !saving && current === saved) navigation.goBack();
+  }, [exitPending, saving, current, saved, navigation]);
+
+  return {
+    markSaved: () => setSaved(current),
+    exitAfterSave: () => { setSaved(current); setExitPending(true); },
+  };
 }

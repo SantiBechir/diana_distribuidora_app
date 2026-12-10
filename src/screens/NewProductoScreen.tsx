@@ -1,33 +1,40 @@
+import { confirmAction } from '../utils/confirmAction';
 import React, { useState } from 'react';
 import { useFormGuard } from '../hooks/useFormGuard';
 import { FieldError } from '../components/FieldError';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView } from 'react-native';
 import { productoService } from '../services';
 import { colors } from '../theme/colors';
 import { pesosToCentavos, parseMoneyInput } from '../utils/money';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
+import { UNIDADES_PRODUCTO, UnidadProducto } from '../types/database.types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'NewProducto'>;
 
 export default function NewProductoScreen({ navigation }: Props) {
   const [nombre, setNombre] = useState('');
   const [descripcion, setDescripcion] = useState('');
-  const [unidad, setUnidad] = useState<'Kg' | 'Bolsa' | 'Unidad'>('Kg');
+  const [unidad, setUnidad] = useState<UnidadProducto>('Kg');
   const [precioCosto, setPrecioCosto] = useState('');
   const [precioVenta, setPrecioVenta] = useState('');
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
-  const { markSaved } = useFormGuard([nombre, descripcion, unidad, precioCosto, precioVenta], saving);
+  const [saveError, setSaveError] = useState('');
+  const { exitAfterSave } = useFormGuard([nombre, descripcion, unidad, precioCosto, precioVenta], saving);
   const validation = productoService.validate({
     nombre,
     precio_costo_centavos: Math.round(parseMoneyInput(precioCosto) * 100),
     precio_venta_centavos: Math.round(parseMoneyInput(precioVenta) * 100),
   });
   const errors = validation.errors;
+  const showError = (field: keyof typeof errors) => (submitted || touched[field] ? errors[field] : undefined);
 
   const executeSave = async (costoCentavos: number, ventaCentavos: number) => {
     try {
       setSaving(true);
+      setSaveError('');
       await productoService.create({
         nombre,
         descripcion,
@@ -36,64 +43,37 @@ export default function NewProductoScreen({ navigation }: Props) {
         precio_venta_centavos: ventaCentavos,
         activo: true,
       });
-
-      markSaved();
-      Alert.alert('Éxito', 'Producto registrado exitosamente.', [
-        { text: 'Aceptar', onPress: () => navigation.goBack() },
-      ]);
+      exitAfterSave();
     } catch (error: any) {
-      Alert.alert('Error', error?.message || 'No se pudo guardar el producto.');
+      setSaveError(error?.message || 'Error al guardar. Intente nuevamente.');
     } finally {
       setSaving(false);
     }
   };
 
-  const onSave = () => {
-    if (!nombre.trim()) {
-      return Alert.alert('Error', 'El nombre del producto es obligatorio.');
-    }
-    if (!precioCosto.trim()) {
-      return Alert.alert('Error', 'El precio de costo es obligatorio.');
-    }
-    if (!precioVenta.trim()) {
-      return Alert.alert('Error', 'El precio de venta es obligatorio.');
-    }
+  const onSave = async () => {
+    setSubmitted(true);
+    if (!validation.isValid) return;
 
-    const costoNum = parseMoneyInput(precioCosto);
-    const ventaNum = parseMoneyInput(precioVenta);
+    const costoCentavos = pesosToCentavos(parseMoneyInput(precioCosto));
+    const ventaCentavos = pesosToCentavos(parseMoneyInput(precioVenta));
 
-    if (isNaN(costoNum) || isNaN(ventaNum)) {
-      return Alert.alert('Error', 'Los precios deben ser valores numéricos válidos.');
-    }
-    if (costoNum < 0 || ventaNum < 0) {
-      return Alert.alert('Error', 'Los precios no pueden ser negativos.');
-    }
-
-    const costoCentavos = pesosToCentavos(costoNum);
-    const ventaCentavos = pesosToCentavos(ventaNum);
-
-    // Advertencia de margen negativo (RF CU3 Flujo de Excepción 5: Advertencia de pérdida)
     if (productoService.isMargenNegativo(costoCentavos, ventaCentavos)) {
-      Alert.alert(
-        'Advertencia de margen negativo',
-        `El precio de venta ($${ventaNum.toFixed(2)}) es menor al precio de costo ($${costoNum.toFixed(2)}).\n\n¿Deseas registrar este producto con pérdida?`,
-        [
-          { text: 'Corregir', style: 'cancel' },
-          {
-            text: 'Guardar de todas formas',
-            style: 'destructive',
-            onPress: () => executeSave(costoCentavos, ventaCentavos),
-          },
-        ]
-      );
-      return;
+      if (!await confirmAction(
+        'Advertencia de pérdida',
+        'El precio de venta es menor al costo. ¿Deseas guardar de todas formas?',
+        'Guardar'
+      )) return;
     }
 
-    executeSave(costoCentavos, ventaCentavos);
+    await executeSave(costoCentavos, ventaCentavos);
   };
 
-  const renderUnidadOption = (val: 'Kg' | 'Bolsa' | 'Unidad') => (
+  const renderUnidadOption = (val: UnidadProducto) => (
     <TouchableOpacity
+      key={val}
+      accessibilityRole="button"
+      accessibilityState={{ selected: unidad === val }}
       onPress={() => setUnidad(val)}
       style={[
         styles.pill,
@@ -104,7 +84,7 @@ export default function NewProductoScreen({ navigation }: Props) {
         },
       ]}
     >
-      <Text style={[styles.pillText, { color: unidad === val ? colors.primaryDark : colors.subtext }]}>
+      <Text numberOfLines={1} style={[styles.pillText, { color: unidad === val ? colors.primaryDark : colors.subtext }]}>
         {val}
       </Text>
     </TouchableOpacity>
@@ -116,13 +96,13 @@ export default function NewProductoScreen({ navigation }: Props) {
 
       <Text style={styles.label}>Nombre *</Text>
       <TextInput
-        style={[styles.input, errors.nombre ? { borderColor: colors.danger } : null]}
+        style={[styles.input, showError('nombre') ? { borderColor: colors.danger } : null]}
         placeholder="Ej: Tomate Perita"
         value={nombre}
-        onChangeText={setNombre}
+        onChangeText={v => { setNombre(v); setTouched(t => ({ ...t, nombre: true })); }}
         autoCapitalize="words"
       />
-      <FieldError message={errors.nombre} />
+      <FieldError message={showError('nombre')} />
 
       <Text style={styles.label}>Descripción (opcional)</Text>
       <TextInput
@@ -136,101 +116,66 @@ export default function NewProductoScreen({ navigation }: Props) {
 
       <Text style={styles.label}>Unidad de medida</Text>
       <View style={styles.row}>
-        {renderUnidadOption('Kg')}
-        {renderUnidadOption('Bolsa')}
-        {renderUnidadOption('Unidad')}
+        {UNIDADES_PRODUCTO.map(renderUnidadOption)}
       </View>
 
-      <Text style={styles.label}>Precio Costo sugerido ($) *</Text>
+      <Text style={styles.label}>Precio Costo ($) *</Text>
       <TextInput
-        style={[styles.input, errors.precio_costo ? { borderColor: colors.danger } : null]}
+        style={[styles.input, showError('precio_costo') ? { borderColor: colors.danger } : null]}
         placeholder="0.00"
         value={precioCosto}
-        onChangeText={setPrecioCosto}
-        keyboardType="numeric"
+        onChangeText={v => { setPrecioCosto(v); setTouched(t => ({ ...t, precio_costo: true })); }}
+        keyboardType="decimal-pad"
       />
-      <FieldError message={errors.precio_costo} />
+      <FieldError message={showError('precio_costo')} />
 
-      <Text style={styles.label}>Precio Venta sugerido ($) *</Text>
+      <Text style={styles.label}>Precio Venta ($) *</Text>
       <TextInput
-        style={[styles.input, errors.precio_venta ? { borderColor: colors.danger } : null]}
+        style={[styles.input, showError('precio_venta') ? { borderColor: colors.danger } : null]}
         placeholder="0.00"
         value={precioVenta}
-        onChangeText={setPrecioVenta}
-        keyboardType="numeric"
+        onChangeText={v => { setPrecioVenta(v); setTouched(t => ({ ...t, precio_venta: true })); }}
+        keyboardType="decimal-pad"
       />
-      <FieldError message={errors.precio_venta} />
+      <FieldError message={showError('precio_venta')} />
 
-      <TouchableOpacity
-        disabled={saving || !validation.isValid}
-        onPress={onSave}
-        style={[styles.button, { opacity: saving || !validation.isValid ? 0.6 : 1 }]}
-        activeOpacity={0.8}
-      >
-        <Text style={styles.buttonText}>{saving ? 'Guardando...' : 'Guardar producto'}</Text>
-      </TouchableOpacity>
+      <FieldError message={saveError} />
+      <View style={styles.footer}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          disabled={saving}
+          onPress={() => navigation.goBack()}
+          style={[styles.cancelButton, { opacity: saving ? 0.6 : 1 }]}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.cancelText}>Cancelar</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          accessibilityRole="button"
+          disabled={saving || !validation.isValid}
+          onPress={onSave}
+          style={[styles.button, { opacity: saving || !validation.isValid ? 0.6 : 1 }]}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.buttonText}>{saving ? 'Guardando...' : 'Guardar'}</Text>
+        </TouchableOpacity>
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bg,
-    padding: 16,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: colors.text,
-    marginBottom: 16,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.text,
-    marginBottom: 6,
-    marginTop: 12,
-  },
-  input: {
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    fontSize: 15,
-    color: colors.text,
-  },
-  textArea: {
-    minHeight: 60,
-    textAlignVertical: 'top',
-  },
-  row: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 6,
-  },
-  pill: {
-    flex: 1,
-    borderRadius: 12,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  pillText: {
-    fontWeight: '600',
-    fontSize: 15,
-  },
-  button: {
-    marginTop: 32,
-    backgroundColor: colors.primary,
-    paddingVertical: 16,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  buttonText: {
-    color: colors.white,
-    fontWeight: '700',
-    fontSize: 16,
-  },
+  container: { flex: 1, backgroundColor: colors.bg, padding: 16 },
+  title: { fontSize: 24, fontWeight: '700', color: colors.text, marginBottom: 16 },
+  label: { fontSize: 14, fontWeight: '600', color: colors.text, marginBottom: 6, marginTop: 12 },
+  input: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 12, fontSize: 15, color: colors.text },
+  textArea: { minHeight: 60, textAlignVertical: 'top' },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
+  pill: { flex: 1, minWidth: 72, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 6, alignItems: 'center' },
+  pillText: { fontWeight: '600', fontSize: 14 },
+  footer: { flexDirection: 'row', gap: 10, marginTop: 32 },
+  cancelButton: { flex: 1, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, paddingVertical: 16, borderRadius: 12, alignItems: 'center' },
+  cancelText: { color: colors.text, fontWeight: '700', fontSize: 16 },
+  button: { flex: 1, backgroundColor: colors.primary, paddingVertical: 16, borderRadius: 12, alignItems: 'center' },
+  buttonText: { color: colors.white, fontWeight: '700', fontSize: 16 },
 });
