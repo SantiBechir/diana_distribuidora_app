@@ -23,7 +23,7 @@ export function armarInformes(finanzas: Finanzas) {
   const vigentes = finanzas.pedidos.filter(pedido => pedido.estado !== 'Cancelado').sort(masReciente);
   const impagos = vigentes.map(pedido => ({ pedido, pendiente: pendiente(pedido) })).filter(fila => fila.pendiente > 0);
   const proveedores = finanzas.proveedores
-    .map(proveedor => ({ id: proveedor.id, nombre: proveedor.nombre, ...finanzas.proveedor(proveedor.id) }))
+    .map(proveedor => ({ id: proveedor.id, nombre: proveedor.nombre, deuda: finanzas.proveedor(proveedor.id).deuda }))
     .filter(fila => fila.deuda > 0)
     .sort((a, b) => b.deuda - a.deuda || a.nombre.localeCompare(b.nombre, 'es-AR'));
   const clientes = finanzas.clientes

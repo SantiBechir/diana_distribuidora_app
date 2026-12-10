@@ -210,7 +210,7 @@ export default function InformesScreen({ navigation }: Props) {
           <Text style={styles.total}>
             Deuda total: {formatCentavos(informes.proveedores.reduce((suma, fila) => suma + fila.deuda, 0))}
           </Text>
-          {informes.proveedores.map(({ id, nombre, costo, pagado, deuda }) => (
+          {informes.proveedores.map(({ id, nombre, deuda }) => (
             <TouchableOpacity
               key={id}
               accessibilityRole="button"
@@ -218,7 +218,6 @@ export default function InformesScreen({ navigation }: Props) {
             >
               <Card>
                 <Text style={styles.label}>{nombre} · {formatCentavos(deuda)}</Text>
-                <Text style={styles.meta}>Mercadería {formatCentavos(costo)} · Pagado {formatCentavos(pagado)}</Text>
               </Card>
             </TouchableOpacity>
           ))}
